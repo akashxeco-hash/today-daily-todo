@@ -2,7 +2,8 @@
 
 A minimalist, ultra-polished daily To-Do List app for Android engineered with **pure Flutter Cupertino widgets (`package:cupertino_ui`)** — **zero Material Design**, authentic iOS spring physics, frosted-glass navigation chrome, and offline SQLite persistence.
 
-> Download the latest installable Android APK directly from **[Releases →](../../releases/latest)**
+> **[⬇ Download `Today-v1.0.0.apk` (47.5 MB · Universal Android APK)](https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Today-v1.0.0.apk)**  
+> Also linked in **[Releases →](https://github.com/akashxeco-hash/today-daily-todo/releases/tag/v1.0.0)**
 
 ---
 
@@ -25,9 +26,11 @@ A minimalist, ultra-polished daily To-Do List app for Android engineered with **
 
 ## Install on Android
 
-1. Go to the **[Releases](../../releases/latest)** page and download **`Today-v1.0.0.apk`**.
+1. Tap **[Download `Today-v1.0.0.apk`](https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Today-v1.0.0.apk)** (universal APK — works on `arm64-v8a`, `armeabi-v7a`, and `x86_64`).
 2. Open the downloaded APK on your Android phone (allow *Install unknown apps* if prompted).
 3. Launch **Today** and start writing your daily list.
+
+- **SHA-256:** `0c0f993dab26329dc547d555e84d6a2d5ad4ac8363c9fd7c6ca578896d7833a0`
 
 ---
 
