@@ -1,38 +1,73 @@
-# Today — Daily Focus To-Do List (Android)
+<p align="center">
+  <img src="assets/icon/reminders_logo.png" width="112" alt="Reminders logo" />
+</p>
 
-A minimalist, ultra-polished daily To-Do List app for Android engineered with **pure Flutter Cupertino widgets (`package:cupertino_ui`)** — **zero Material Design**, authentic iOS spring physics, frosted-glass navigation chrome, and offline SQLite persistence.
+<h1 align="center">Reminders</h1>
 
-> **[⬇ Download `Today-v1.0.0.apk` (47.5 MB · Universal Android APK)](https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Today-v1.0.0.apk)**  
-> Also linked in **[Releases →](https://github.com/akashxeco-hash/today-daily-todo/releases/tag/v1.0.0)**
+<p align="center">
+  A complete 1:1 native-quality replica of <strong>Apple's Reminders</strong> app for <strong>Android</strong> — built with pure Flutter Cupertino (<code>package:cupertino_ui</code>), zero Material Design, Riverpod, relational SQLite, and real scheduled Android local notifications.
+</p>
 
----
-
-## Highlights
-
-- **100% Native iOS Aesthetic on Android** — Built strictly with `CupertinoApp`, `cupertino_ui`, and `BouncingScrollPhysics`. Zero Material imports, zero ripples, zero FABs, zero overscroll glow, and zero boxy dialogs.
-- **Collapsible Large Title Header** — Bold `Today` header with a muted date eyebrow (`SATURDAY, DECEMBER 26`) that morphs smoothly into a compact centered frosted-glass bar (`BackdropFilter` blur + `0.5dp` hairline border) as you scroll.
-- **Daily Fresh Slate & Midnight Rollover** — Every day automatically opens a clean vertical list keyed by local date (`yyyy-MM-dd`). Check **Yesterday** from the subtle clock icon to review unfinished/completed items and carry tasks forward in one tap.
-- **Frictionless Vertical Entry** — Tap anywhere in the open space below the list (or `+ New Task`), type naturally, and press **Return / Enter** to chain straight into the next vertical task line.
-- **Tactile Completion & Gestures**
-  - Circular checkboxes with spring pop, progressive checkmark stroke animation, strike-through dimming, and smooth glide into the collapsible **Completed** section.
-  - **Swipe left** for an elastic red **Delete** action (reveal button or full-swipe delete) with smooth height collapse and a frosted glass **Undo** pill.
-  - **Long-press & drag** to reorder tasks vertically with a soft lift shadow and haptic pulse.
-- **Light & True OLED Dark Mode**
-  - Light: `#F2F2F7` grouped background · `#FFFFFF` squircle cards · `#007AFF` System Blue
-  - Dark: `#000000` OLED black · `#1C1C1E` elevated cards · `#0A84FF` System Blue Dark
-- **100% Offline & Private** — Local SQLite database (`sqflite`) and `SharedPreferences`, with bundled static `Inter` font weights calibrated to Apple SF Pro metrics. Zero network calls or accounts required.
+<p align="center">
+  <a href="https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Reminders-v2.0.0.apk"><strong>⬇ Download Reminders-v2.0.0.apk (Universal Android)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/akashxeco-hash/today-daily-todo/releases/tag/v2.0.0">Release Notes →</a>
+</p>
 
 ---
 
 ## Install on Android
 
-1. Tap **[Download `Today-v1.0.0.apk`](https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Today-v1.0.0.apk)** (universal APK — works on `arm64-v8a`, `armeabi-v7a`, and `x86_64`).
-2. Open the downloaded APK on your Android phone (allow *Install unknown apps* if prompted).
-3. Launch **Today** and start writing your daily list.
-
-- **SHA-256:** `0c0f993dab26329dc547d555e84d6a2d5ad4ac8363c9fd7c6ca578896d7833a0`
+1. Tap **[Download `Reminders-v2.0.0.apk`](https://github.com/akashxeco-hash/today-daily-todo/raw/main/releases/Reminders-v2.0.0.apk)** (supports `arm64-v8a`, `armeabi-v7a`, and `x86_64`).
+2. Open the APK on your Android phone (allow *Install unknown apps* if prompted).
+3. Launch **Reminders** and grant notification permissions when adding your first scheduled reminder.
 
 ---
+
+## Features
+
+### 1. Home Screen (Lists Dashboard)
+- Transparent/frosted header with **Edit** mode (toggle visibility & reorder Smart Lists; edit info, reorder, or delete custom lists).
+- Pill-shaped `CupertinoSearchTextField` filtering across reminder titles, notes, URLs, and `#tags` in real time.
+- **2-Column Smart Lists Grid:**
+  - **Today** (`#007AFF`, live current day number inside calendar glyph)
+  - **Scheduled** (`#FF3B30`)
+  - **All** (`#5A5A5E`)
+  - **Flagged** (`#FF9500`)
+  - **Completed** (`#8E8E93`)
+- **My Lists** Inset Grouped card with colored circular SF-style icons, counts, disclosures, and swipe-left Edit/Delete.
+- **Dynamic Tags** wrap card appearing automatically when tags exist.
+- **Frosted Bottom Toolbar:** `+ New Reminder` (left) and `Add List` (right).
+
+### 2. List Detail Views
+- Collapsible Large Title (`34pt Bold`) tinted in the list's accent color (with live formatted date on **Today**), morphing smoothly into a compact centered frosted navigation bar with `0.5dp` hairline divider and interactive left-edge swipe-back (`CupertinoPageRoute`).
+- Frosted `...` pull-down popover menu: *Show List Info*, *Select Reminders* (batch Flag / Move / Complete / Delete toolbar), *Sort By* (`Manual`, `Due Date`, `Creation Date`, `Priority`, `Title`), *Show/Hide Completed*, and *Delete List*.
+- Frictionless vertical inline entry (`Enter/Return` chains the next line, tapping empty space adds a row, empty drafts auto-dismiss).
+- Full task row anatomy: ring-and-dot spring checkbox (**1.5s undo grace window** + repeating recurrence spawning), priority bangs (`!`, `!!`, `!!!`), Notes, URL pill, due date/time badge (System Red when overdue), repeat icon, `#tag` pills, orange Flag, expandable inline subtasks drawer, and focused blue `(i)` info button.
+- Elastic 3-action swipe left: **Details** (`#8E8E93`), **Flag** (`#FF9500`), **Delete** (`#FF3B30`, full-swipe-to-delete + smooth height collapse).
+- Long-press drag-and-drop vertical reordering with lift shadow and medium haptic bump.
+
+### 3. Scheduled Timeline
+- Chronological sections for **Overdue** (red), **Today**, **Tomorrow**, upcoming days of the week, and future months, with inline `+` quick-add per day section.
+
+### 4. Reminder Details Inspector (`(i)` Modal)
+- **Card 1:** Title, Notes, URL.
+- **Card 2:** `Date` switch (inline graphical monthly calendar picker), `Time` switch (inline `CupertinoDatePicker` wheel), `Repeat` selector (`Never`, `Daily`, `Weekdays`, `Weekends`, `Weekly`, `Monthly`, `Yearly`).
+- **Card 3:** `Tags` editor with add/remove pills and suggestions.
+- **Card 4:** `Flag` switch, `Priority` picker, `List` mover, and nested `Subtasks` editor.
+
+### 5. Add / Edit List Modal
+- Glowing large circular preview icon, centered bold title input, 12 authentic Apple color swatches, and 28 crisp SF-style `CupertinoIcons`.
+
+---
+
+## Tech Stack
+
+- **Flutter** (`package:cupertino_ui`, zero Material imports, `BouncingScrollPhysics`, `BackdropFilter` glass surfaces, `RoundedSuperellipseBorder` squircles)
+- **Riverpod** (`flutter_riverpod` v3.5 `NotifierProvider`)
+- **SQLite** (`sqflite` relational schema with foreign keys & indexes)
+- **Notifications** (`flutter_local_notifications` v23 + `timezone`, background **"Mark as Completed"** action)
+- **Typography** Offline-bundled static `Inter` weights (`400`–`700`) calibrated to SF Pro metrics
 
 ## Development
 
@@ -41,17 +76,4 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --release
-```
-
-### Project Structure
-
-```text
-lib/
-├── main.dart                         # Pure CupertinoApp entry & edge-to-edge chrome
-├── theme/                            # iOS Light/OLED Dark palette, typography & spring presets
-├── models/                           # Immutable TaskItem model
-├── data/                             # SQLite repository, SharedPreferences & date rollover helpers
-├── state/                            # DailyTasksController (ChangeNotifier + midnight timer)
-├── widgets/                          # Frosted header, checkbox, swipe row, Completed card & sheets
-└── screens/                          # TodayScreen
 ```

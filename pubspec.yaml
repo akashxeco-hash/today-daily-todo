@@ -1,7 +1,7 @@
 name: daily_focus
 description: "Minimalist iOS-crafted daily To-Do List app for Android using pure Flutter Cupertino."
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.14.0
@@ -15,6 +15,10 @@ dependencies:
   shared_preferences: ^2.5.6
   sqflite: ^2.4.8
   cupertino_ui: ^1.1.8
+  flutter_riverpod: ^3.5.0
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  uuid: ^4.7.0
 
 dev_dependencies:
   flutter_test:

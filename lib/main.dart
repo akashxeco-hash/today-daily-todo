@@ -1,93 +1,91 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'data/preferences_store.dart';
-import 'screens/today_screen.dart';
-import 'state/daily_tasks_controller.dart';
-import 'theme/ios_palette.dart';
-import 'theme/ios_springs.dart';
-import 'theme/ios_typography.dart';
+import 'providers/reminders_providers.dart';
+import 'screens/home_screen.dart';
+import 'theme/apple_palette.dart';
+import 'theme/apple_springs.dart';
+import 'theme/apple_typography.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Enable edge-to-edge transparent system bars on Android so iOS frosted glass
-  // and OLED black backgrounds bleed smoothly behind status/navigation Chrome.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  final controller = DailyTasksController();
-  await controller.initialize();
-
-  runApp(DailyFocusApp(controller: controller));
+  runApp(
+    const ProviderScope(
+      child: AppleRemindersApp(),
+    ),
+  );
 }
 
-class DailyFocusApp extends StatelessWidget {
-  const DailyFocusApp({
-    super.key,
-    required this.controller,
-  });
+class AppleRemindersApp extends ConsumerStatefulWidget {
+  const AppleRemindersApp({super.key});
 
-  final DailyTasksController controller;
+  @override
+  ConsumerState<AppleRemindersApp> createState() => _AppleRemindersAppState();
+}
 
-  Brightness _resolveBrightness(
-    AppThemePreference preference,
-    Brightness platformBrightness,
-  ) {
-    return switch (preference) {
-      AppThemePreference.system => platformBrightness,
-      AppThemePreference.light => Brightness.light,
-      AppThemePreference.dark => Brightness.dark,
-    };
+class _AppleRemindersAppState extends ConsumerState<AppleRemindersApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(() => ref.read(remindersProvider.notifier).initialize());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Sync any reminders marked completed via Android notification action.
+      ref.read(remindersProvider.notifier).reloadFromDatabase();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final platformBrightness = MediaQuery.platformBrightnessOf(context);
+    final brightness = MediaQuery.platformBrightnessOf(context);
+    final isDark = brightness == Brightness.dark;
+    final palette = isDark ? ApplePalette.dark : ApplePalette.light;
 
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final brightness = _resolveBrightness(
-          controller.themePreference,
-          platformBrightness,
-        );
-        final isDark = brightness == Brightness.dark;
-        final palette = isDark ? IosPalette.dark : IosPalette.light;
+    final overlay = SystemUiOverlayStyle(
+      statusBarColor: const Color(0x00000000),
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: const Color(0x00000000),
+      systemNavigationBarDividerColor: const Color(0x00000000),
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
 
-        final overlayStyle = SystemUiOverlayStyle(
-          statusBarColor: const Color(0x00000000),
-          statusBarIconBrightness:
-              isDark ? Brightness.light : Brightness.dark,
-          statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-          systemNavigationBarColor: const Color(0x00000000),
-          systemNavigationBarDividerColor: const Color(0x00000000),
-          systemNavigationBarIconBrightness:
-              isDark ? Brightness.light : Brightness.dark,
-        );
-
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlayStyle,
-          child: CupertinoApp(
-            title: 'Today',
-            debugShowCheckedModeBanner: false,
-            scrollBehavior: const IosScrollBehavior(),
-            theme: CupertinoThemeData(
-              brightness: brightness,
-              primaryColor: palette.accent,
-              scaffoldBackgroundColor: palette.groupedBackground,
-              barBackgroundColor: palette.navBarGlass,
-              textTheme: CupertinoTextThemeData(
-                textStyle: IosTypography.taskBody(palette.labelPrimary),
-                navLargeTitleTextStyle:
-                    IosTypography.largeTitle(palette.labelPrimary),
-                navTitleTextStyle: IosTypography.navTitle(palette.labelPrimary),
-                actionTextStyle: IosTypography.navTitle(palette.accent),
-              ),
-            ),
-            home: TodayScreen(controller: controller),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay,
+      child: CupertinoApp(
+        title: 'Reminders',
+        debugShowCheckedModeBanner: false,
+        scrollBehavior: const AppleScrollBehavior(),
+        theme: CupertinoThemeData(
+          brightness: brightness,
+          primaryColor: palette.blue,
+          scaffoldBackgroundColor: palette.groupedCanvas,
+          barBackgroundColor: palette.glassBar,
+          textTheme: CupertinoTextThemeData(
+            textStyle: AppleTypography.body(palette.labelPrimary),
+            navLargeTitleTextStyle:
+                AppleTypography.largeTitle(palette.labelPrimary),
+            navTitleTextStyle: AppleTypography.navTitle(palette.labelPrimary),
+            actionTextStyle: AppleTypography.body(palette.blue),
           ),
-        );
-      },
+        ),
+        home: const HomeScreen(),
+      ),
     );
   }
 }

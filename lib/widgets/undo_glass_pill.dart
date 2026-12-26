@@ -2,60 +2,56 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 
-import '../theme/ios_palette.dart';
-import '../theme/ios_springs.dart';
-import '../theme/ios_typography.dart';
+import '../theme/apple_palette.dart';
+import '../theme/apple_springs.dart';
+import '../theme/apple_typography.dart';
 
-/// Frosted floating glass capsule toast for Undo delete actions (replaces
-/// Material SnackBar entirely).
-class IosUndoToast extends StatelessWidget {
-  const IosUndoToast({
+/// Frosted floating Undo pill replacing Material SnackBar.
+class UndoGlassPill extends StatelessWidget {
+  const UndoGlassPill({
     super.key,
     required this.visible,
     required this.message,
     required this.onUndo,
-    required this.onDismiss,
   });
 
   final bool visible;
   final String message;
   final VoidCallback onUndo;
-  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
-    final palette = IosPalette.of(context);
+    final palette = ApplePalette.of(context);
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedSlide(
-        duration: const Duration(milliseconds: 340),
-        curve: visible ? IosSprings.subtleBounce : IosSprings.smoothOut,
-        offset: visible ? Offset.zero : const Offset(0, 1.4),
+        duration: const Duration(milliseconds: 320),
+        curve: visible ? AppleSprings.subtleBounce : AppleSprings.smoothOut,
+        offset: visible ? Offset.zero : const Offset(0, 1.5),
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 220),
-          curve: IosSprings.smoothOut,
+          duration: const Duration(milliseconds: 210),
           opacity: visible ? 1.0 : 0.0,
           child: Center(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 11,
+                    horizontal: 16,
+                    vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: palette.toastBackground,
+                    color: palette.toastBg,
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
                       color: CupertinoColors.white.withValues(alpha: 0.14),
-                      width: 0.5,
+                      width: ApplePalette.hairline,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF000000).withValues(alpha: 0.22),
-                        blurRadius: 24,
+                        color: const Color(0xFF000000).withValues(alpha: 0.25),
+                        blurRadius: 20,
                         offset: const Offset(0, 8),
                       ),
                     ],
@@ -63,25 +59,27 @@ class IosUndoToast extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        message,
-                        style: IosTypography.subheadline(
-                          palette.toastForeground,
+                      Flexible(
+                        child: Text(
+                          message,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppleTypography.subheadline(
+                            CupertinoColors.white,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 14),
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
-                          IosHaptics.tapLight();
+                          AppleHaptics.light();
                           onUndo();
                         },
                         child: Text(
                           'Undo',
-                          style: IosTypography.subheadline(
-                            palette.isDark
-                                ? const Color(0xFF409CFF)
-                                : const Color(0xFF64B5FF),
+                          style: AppleTypography.subheadline(
+                            const Color(0xFF64B5FF),
                           ).copyWith(fontWeight: FontWeight.w600),
                         ),
                       ),

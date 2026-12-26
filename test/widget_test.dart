@@ -1,127 +1,122 @@
-import 'package:daily_focus/data/preferences_store.dart';
-import 'package:daily_focus/data/task_database.dart';
-import 'package:daily_focus/main.dart';
-import 'package:daily_focus/models/task_item.dart';
-import 'package:daily_focus/state/daily_tasks_controller.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:daily_focus/data/reminders_database.dart';
+import 'package:daily_focus/main.dart';
+import 'package:daily_focus/models/reminder_item.dart';
+import 'package:daily_focus/models/reminder_list.dart';
+import 'package:daily_focus/models/smart_list_config.dart';
+import 'package:daily_focus/providers/reminders_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _EmptyRepo implements TaskRepository {
-  final Map<String, TaskItem> store = {};
+class _StubRepo implements RemindersRepository {
+  final List<ReminderList> _lists = [
+    const ReminderList(
+      id: RemindersDatabase.defaultListId,
+      name: 'Reminders',
+      colorKey: 'blue',
+      iconKey: 'list',
+      sortOrder: 0,
+      isDefault: true,
+    ),
+  ];
+  final List<ReminderItem> _reminders = [];
+  List<SmartListConfig> _configs = SmartListConfig.defaults();
 
   @override
-  Future<void> carryOverTasks(
-    List<TaskItem> tasks,
-    String targetDateKey,
-    int startingOrder,
-  ) async {}
+  Future<void> deleteList(String listId) async {}
 
   @override
-  Future<void> deleteTask(String id) async => store.remove(id);
+  Future<void> deleteReminder(String reminderId) async =>
+      _reminders.removeWhere((r) => r.id == reminderId);
 
   @override
-  Future<void> deleteTasksByIds(List<String> ids) async {
-    for (final id in ids) {
-      store.remove(id);
-    }
+  Future<void> deleteReminders(List<String> reminderIds) async {}
+
+  @override
+  Future<RemindersSnapshot> loadAll() async => RemindersSnapshot(
+        lists: List.of(_lists),
+        reminders: List.of(_reminders),
+        smartConfigs: List.of(_configs),
+      );
+
+  @override
+  Future<void> markCompletedByNotificationId(int notificationId) async {}
+
+  @override
+  Future<void> saveSmartListConfigs(List<SmartListConfig> configs) async =>
+      _configs = configs;
+
+  @override
+  Future<void> updateListOrders(List<ReminderList> lists) async {}
+
+  @override
+  Future<void> updateReminderOrders(List<ReminderItem> reminders) async {}
+
+  @override
+  Future<void> upsertList(ReminderList list) async {
+    _lists.add(list);
   }
 
   @override
-  Future<List<String>> fetchRecentDateKeys({
-    required String excludeKey,
-    int limit = 14,
-  }) async =>
-      const [];
-
-  @override
-  Future<List<TaskItem>> fetchTasksForDate(String dateKey) async =>
-      store.values.where((t) => t.dateKey == dateKey).toList();
-
-  @override
-  Future<void> updateSortOrders(List<TaskItem> tasks) async {}
-
-  @override
-  Future<void> upsertTask(TaskItem task) async {
-    store[task.id] = task;
+  Future<void> upsertReminder(ReminderItem reminder) async {
+    _reminders.removeWhere((r) => r.id == reminder.id);
+    _reminders.add(reminder);
   }
-}
-
-class _StubPrefs implements PreferencesRepository {
-  AppThemePreference theme = AppThemePreference.light;
-  bool moveCompleted = true;
-  bool expanded = true;
-
-  @override
-  Future<bool> getCompletedExpanded() async => expanded;
-
-  @override
-  Future<bool> getMoveCompletedToSection() async => moveCompleted;
-
-  @override
-  Future<AppThemePreference> getThemePreference() async => theme;
-
-  @override
-  Future<void> setCompletedExpanded(bool value) async => expanded = value;
-
-  @override
-  Future<void> setMoveCompletedToSection(bool value) async =>
-      moveCompleted = value;
-
-  @override
-  Future<void> setThemePreference(AppThemePreference value) async =>
-      theme = value;
 }
 
 void main() {
-  testWidgets('renders pure Cupertino Today header and adds a task',
+  testWidgets('Home Dashboard renders all 5 Smart Lists, My Lists, and toolbar',
       (tester) async {
-    final repo = _EmptyRepo();
-    final prefs = _StubPrefs();
-    final ctrl = DailyTasksController(
-      repository: repo,
-      preferences: prefs,
-      clock: () => DateTime(2026, 12, 26, 10, 0),
+    final repo = _StubRepo();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          remindersRepositoryProvider.overrideWithValue(repo),
+          notificationsEnabledProvider.overrideWithValue(false),
+        ],
+        child: const AppleRemindersApp(),
+      ),
     );
-    await ctrl.initialize();
-
-    await tester.pumpWidget(DailyFocusApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    expect(find.text('Today'), findsWidgets);
-    expect(find.text('SATURDAY, DECEMBER 26'), findsOneWidget);
-    expect(find.text('New Task'), findsOneWidget);
     expect(find.byType(CupertinoApp), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Scheduled'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Flagged'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('My Lists'), findsOneWidget);
+    expect(find.text('Reminders'), findsOneWidget);
+    expect(find.text('New Reminder'), findsOneWidget);
+    expect(find.text('Add List'), findsOneWidget);
+    expect(find.byType(CupertinoSearchTextField), findsOneWidget);
 
-    await tester.tap(find.text('New Task'));
+    // Navigate into Today list detail view and verify collapsible header.
+    await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
-
-    await tester.enterText(find.byType(CupertinoTextField), 'Review design');
-    await tester.testTextInput.receiveAction(TextInputAction.next);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Review design'), findsOneWidget);
-    expect(ctrl.totalNonEmptyCount, 1);
-
-    ctrl.dispose();
+    expect(find.text('Lists'), findsOneWidget);
+    expect(find.text('Tap to add a reminder'), findsOneWidget);
   });
 
-  testWidgets('renders cleanly in OLED Dark mode', (tester) async {
-    final repo = _EmptyRepo();
-    final prefs = _StubPrefs()..theme = AppThemePreference.dark;
-    final ctrl = DailyTasksController(
-      repository: repo,
-      preferences: prefs,
-      clock: () => DateTime(2026, 12, 26, 22, 0),
-    );
-    await ctrl.initialize();
+  testWidgets('Home Dashboard renders OLED Black canvas in Dark Mode',
+      (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
-    await tester.pumpWidget(DailyFocusApp(controller: ctrl));
+    final repo = _StubRepo();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          remindersRepositoryProvider.overrideWithValue(repo),
+          notificationsEnabledProvider.overrideWithValue(false),
+        ],
+        child: const AppleRemindersApp(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final scaffold =
         tester.widget<CupertinoPageScaffold>(find.byType(CupertinoPageScaffold));
     expect(scaffold.backgroundColor, const Color(0xFF000000));
-
-    ctrl.dispose();
   });
 }
