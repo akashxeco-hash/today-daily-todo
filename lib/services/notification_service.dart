@@ -127,13 +127,16 @@ class NotificationService {
       _ => null,
     };
 
-    const androidDetails = AndroidNotificationDetails(
-      _channelId,
-      _channelName,
-      channelDescription: 'Alerts for scheduled reminders',
-      importance: Importance.high,
-      priority: Priority.high,
-      actions: [
+    final androidDetails = AndroidNotificationDetails(
+      reminder.isUrgent ? 'reminders_urgent_alarm' : _channelId,
+      reminder.isUrgent ? 'Urgent Alarms' : _channelName,
+      channelDescription: reminder.isUrgent
+          ? 'Full-screen alarm alerts for urgent reminders'
+          : 'Alerts for scheduled reminders',
+      importance: reminder.isUrgent ? Importance.max : Importance.high,
+      priority: reminder.isUrgent ? Priority.max : Priority.high,
+      fullScreenIntent: reminder.isUrgent,
+      actions: const [
         AndroidNotificationAction(
           _completeActionId,
           'Mark as Completed',

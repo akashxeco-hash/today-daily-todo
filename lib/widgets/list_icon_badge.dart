@@ -72,6 +72,18 @@ class ListIconBadge extends StatelessWidget {
           icon: CupertinoIcons.flag_fill,
           size: size,
         ),
+      SmartListType.urgent => ListIconBadge(
+          key: key,
+          color: const Color(0xFFEC6E96),
+          icon: CupertinoIcons.alarm_fill,
+          size: size,
+        ),
+      SmartListType.groceries => ListIconBadge(
+          key: key,
+          color: palette.green,
+          icon: CupertinoIcons.cart_fill,
+          size: size,
+        ),
       SmartListType.completed => ListIconBadge(
           key: key,
           color: palette.slate,

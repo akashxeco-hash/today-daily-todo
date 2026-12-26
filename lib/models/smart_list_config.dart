@@ -45,12 +45,14 @@ class SmartListConfig {
     );
   }
 
-  static List<SmartListConfig> defaults() => [
-        for (var i = 0; i < SmartListType.values.length; i++)
-          SmartListConfig(
-            type: SmartListType.values[i],
-            isVisible: true,
-            sortOrder: i,
-          ),
+  /// Exact 6-tile default iOS 26 grid from Screenshot 7 (+ Completed toggleable).
+  static List<SmartListConfig> defaults() => const [
+        SmartListConfig(type: SmartListType.today, isVisible: true, sortOrder: 0),
+        SmartListConfig(type: SmartListType.scheduled, isVisible: true, sortOrder: 1),
+        SmartListConfig(type: SmartListType.all, isVisible: true, sortOrder: 2),
+        SmartListConfig(type: SmartListType.flagged, isVisible: true, sortOrder: 3),
+        SmartListConfig(type: SmartListType.urgent, isVisible: true, sortOrder: 4),
+        SmartListConfig(type: SmartListType.groceries, isVisible: true, sortOrder: 5),
+        SmartListConfig(type: SmartListType.completed, isVisible: false, sortOrder: 6),
       ];
 }

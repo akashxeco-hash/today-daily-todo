@@ -19,6 +19,7 @@ class _StubRepo implements RemindersRepository {
       isDefault: true,
     ),
   ];
+  final List<ReminderSection> _sections = [];
   final List<ReminderItem> _reminders = [];
   List<SmartListConfig> _configs = SmartListConfig.defaults();
 
@@ -33,8 +34,12 @@ class _StubRepo implements RemindersRepository {
   Future<void> deleteReminders(List<String> reminderIds) async {}
 
   @override
+  Future<void> deleteSection(String sectionId) async {}
+
+  @override
   Future<RemindersSnapshot> loadAll() async => RemindersSnapshot(
         lists: List.of(_lists),
+        sections: List.of(_sections),
         reminders: List.of(_reminders),
         smartConfigs: List.of(_configs),
       );
@@ -53,19 +58,19 @@ class _StubRepo implements RemindersRepository {
   Future<void> updateReminderOrders(List<ReminderItem> reminders) async {}
 
   @override
-  Future<void> upsertList(ReminderList list) async {
-    _lists.add(list);
-  }
+  Future<void> upsertList(ReminderList list) async => _lists.add(list);
 
   @override
-  Future<void> upsertReminder(ReminderItem reminder) async {
-    _reminders.removeWhere((r) => r.id == reminder.id);
-    _reminders.add(reminder);
-  }
+  Future<void> upsertReminder(ReminderItem reminder) async =>
+      _reminders.add(reminder);
+
+  @override
+  Future<void> upsertSection(ReminderSection section) async =>
+      _sections.add(section);
 }
 
 void main() {
-  testWidgets('Home Dashboard renders all 5 Smart Lists, My Lists, and toolbar',
+  testWidgets('Home Dashboard renders iOS 26 gradient grid & Today sections',
       (tester) async {
     final repo = _StubRepo();
     await tester.pumpWidget(
@@ -84,22 +89,19 @@ void main() {
     expect(find.text('Scheduled'), findsOneWidget);
     expect(find.text('All'), findsOneWidget);
     expect(find.text('Flagged'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Urgent'), findsOneWidget);
+    expect(find.text('Groceries'), findsOneWidget);
     expect(find.text('My Lists'), findsOneWidget);
     expect(find.text('Reminders'), findsOneWidget);
-    expect(find.text('New Reminder'), findsOneWidget);
-    expect(find.text('Add List'), findsOneWidget);
-    expect(find.byType(CupertinoSearchTextField), findsOneWidget);
 
-    // Navigate into Today list detail view and verify collapsible header.
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
-    expect(find.text('Lists'), findsOneWidget);
-    expect(find.text('Tap to add a reminder'), findsOneWidget);
+    expect(find.text('Morning'), findsOneWidget);
+    expect(find.text('Afternoon'), findsOneWidget);
+    expect(find.text('Tonight'), findsOneWidget);
   });
 
-  testWidgets('Home Dashboard renders OLED Black canvas in Dark Mode',
-      (tester) async {
+  testWidgets('renders OLED Black canvas in Dark Mode', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 

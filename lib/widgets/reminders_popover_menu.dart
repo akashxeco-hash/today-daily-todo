@@ -18,6 +18,8 @@ Future<void> showRemindersMenuPopover({
   required VoidCallback onToggleShowCompleted,
   required ValueChanged<SortOption> onSelectSort,
   required VoidCallback onSelectReminders,
+  String? viewModeLabel,
+  VoidCallback? onToggleViewMode,
   VoidCallback? onShowListInfo,
   VoidCallback? onDeleteList,
 }) {
@@ -44,6 +46,13 @@ Future<void> showRemindersMenuPopover({
         Navigator.of(dialogCtx).pop();
         onSelectReminders();
       },
+      viewModeLabel: viewModeLabel,
+      onToggleViewMode: onToggleViewMode == null
+          ? null
+          : () {
+              Navigator.of(dialogCtx).pop();
+              onToggleViewMode();
+            },
       onShowListInfo: onShowListInfo == null
           ? null
           : () {
@@ -70,6 +79,8 @@ class _RemindersMenuOverlay extends StatefulWidget {
     required this.onToggleShowCompleted,
     required this.onSelectSort,
     required this.onSelectReminders,
+    this.viewModeLabel,
+    this.onToggleViewMode,
     this.onShowListInfo,
     this.onDeleteList,
   });
@@ -82,6 +93,8 @@ class _RemindersMenuOverlay extends StatefulWidget {
   final VoidCallback onToggleShowCompleted;
   final ValueChanged<SortOption> onSelectSort;
   final VoidCallback onSelectReminders;
+  final String? viewModeLabel;
+  final VoidCallback? onToggleViewMode;
   final VoidCallback? onShowListInfo;
   final VoidCallback? onDeleteList;
 
@@ -169,6 +182,16 @@ class _RemindersMenuOverlayState extends State<_RemindersMenuOverlay>
                             color: palette.labelPrimary,
                             onTap: widget.onSelectReminders,
                           ),
+                          if (widget.viewModeLabel != null &&
+                              widget.onToggleViewMode != null) ...[
+                            _divider(palette),
+                            _MenuItemRow(
+                              label: widget.viewModeLabel!,
+                              icon: CupertinoIcons.rectangle_split_3x1,
+                              color: palette.labelPrimary,
+                              onTap: widget.onToggleViewMode!,
+                            ),
+                          ],
                           _divider(palette),
                           _MenuItemRow(
                             label: 'Sort By',

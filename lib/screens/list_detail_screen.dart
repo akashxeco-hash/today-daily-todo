@@ -4,19 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/date_formatters.dart';
 import '../models/reminder_enums.dart';
 import '../models/reminder_item.dart';
+import '../models/reminder_list.dart';
 import '../providers/reminders_providers.dart';
 import '../sheets/list_editor_sheet.dart';
+import '../sheets/new_reminder_sheet.dart';
 import '../sheets/reminder_details_sheet.dart';
 import '../theme/apple_palette.dart';
 import '../theme/apple_springs.dart';
 import '../theme/apple_typography.dart';
-import '../widgets/frosted_chrome.dart';
+import '../widgets/liquid_glass.dart';
+import '../widgets/reminder_checkbox.dart';
 import '../widgets/reminder_row.dart';
 import '../widgets/reminders_popover_menu.dart';
 import '../widgets/undo_glass_pill.dart';
+import 'urgent_alarm_screen.dart';
 
-/// Unified Apple Reminders List Detail screen backing Today, All, Flagged,
-/// Completed, Tag filters, and Custom Lists.
+/// Unified iOS 26 Liquid Glass List Detail screen delivering:
+/// - Screenshot 1: Today grouped into Morning / Afternoon / Tonight + dotted rows
+/// - Screenshot 3: Groceries / sectioned lists with collapsible headers + dotted rows
+/// - Screenshot 8: Columns (Kanban board) view toggleable via `•••` menu
+/// - Screenshot 4: Instant Urgent Alarm preview/trigger for urgent items
 class ListDetailScreen extends ConsumerStatefulWidget {
   const ListDetailScreen({
     super.key,
@@ -30,14 +37,36 @@ class ListDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
   bool _selectionMode = false;
   final Set<String> _selectedIds = {};
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   void _exitSelection() {
     setState(() {
       _selectionMode = false;
       _selectedIds.clear();
     });
+  }
+
+  void _openUrgentAlarm(ReminderItem r) {
+    final notifier = ref.read(remindersProvider.notifier);
+    Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => UrgentAlarmScreen(
+          reminder: r,
+          onSnooze: () => notifier.snoozeReminder(r.id),
+          onStop: () => notifier.toggleComplete(r.id, forceComplete: true),
+        ),
+      ),
+    );
   }
 
   void _confirmDeleteList(String listId, String listName) {
@@ -69,29 +98,25 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
     );
   }
 
-  Future<void> _showMoveBatchSheet(RemindersState state) async {
+  void _openNewReminder(
+    RemindersState state,
+    Color accentColor, {
+    String? sectionId,
+    DateTime? dueDate,
+  }) {
     final notifier = ref.read(remindersProvider.notifier);
-    await showCupertinoModalPopup<void>(
+    final listId = widget.target.customListId ?? state.defaultList.id;
+    showNewReminderSheet(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
-        title: Text('Move ${_selectedIds.length} Reminders'),
-        actions: [
-          for (final l in state.lists)
-            CupertinoActionSheetAction(
-              onPressed: () async {
-                Navigator.of(ctx).pop();
-                await notifier.batchMoveToList(_selectedIds, l.id);
-                _exitSelection();
-              },
-              child: Text(l.name),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          isDefaultAction: true,
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Cancel'),
-        ),
-      ),
+      lists: state.lists,
+      defaultListId: listId,
+      initialSectionId: sectionId,
+      initialDueDate: dueDate ??
+          (widget.target.smartType == SmartListType.today
+              ? DateFormatters.dateOnly(DateTime.now())
+              : null),
+      initialUrgent: widget.target.smartType == SmartListType.urgent,
+      onCreate: notifier.createReminder,
     );
   }
 
@@ -108,6 +133,9 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
     final customList = widget.target.isCustom
         ? state.listById(widget.target.customListId!)
         : null;
+    final sections = customList != null
+        ? state.sectionsForList(customList.id)
+        : const <ReminderSection>[];
 
     final title = widget.target.isCustom
         ? (customList?.name ?? 'Reminders')
@@ -122,238 +150,264 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
             SmartListType.scheduled => palette.red,
             SmartListType.all => palette.labelPrimary,
             SmartListType.flagged => palette.orange,
+            SmartListType.urgent => const Color(0xFFEC6E96),
+            SmartListType.groceries => palette.green,
             SmartListType.completed => palette.slate,
             null => palette.blue,
           };
 
-    final subtitle = widget.target.smartType == SmartListType.today
-        ? DateFormatters.fullDayDate(DateTime.now())
-        : null;
+    final fabColor = widget.target.smartType == SmartListType.all
+        ? palette.blue
+        : accentColor;
 
-    final items = state.remindersForTarget(widget.target);
-    final showCompleted = state.showCompletedFor(widget.target);
-    final sortOpt = state.sortOptionFor(widget.target);
-    final canReorder = sortOpt == SortOption.manual &&
-        !_selectionMode &&
-        widget.target.smartType != SmartListType.completed;
-    final countLabel = widget.target.smartType == SmartListType.completed
-        ? '${items.length}'
-        : '${items.where((r) => !r.isCompleted && !state.draftIds.contains(r.id)).length}';
+    var items = state.remindersForTarget(widget.target);
+    final query = _searchCtrl.text.trim().toLowerCase();
+    if (_showSearch && query.isNotEmpty) {
+      items = items
+          .where(
+            (r) =>
+                r.title.toLowerCase().contains(query) ||
+                r.notes.toLowerCase().contains(query) ||
+                r.tags.any((t) => t.toLowerCase().contains(query)),
+          )
+          .toList();
+    }
+
+    final isToday = widget.target.smartType == SmartListType.today;
+    final isColumns =
+        customList != null &&
+        customList.viewMode == ListViewMode.columns &&
+        sections.isNotEmpty &&
+        !_showSearch;
 
     return CupertinoPageScaffold(
       backgroundColor: palette.groupedCanvas,
       resizeToAvoidBottomInset: true,
       child: Stack(
         children: [
-          CustomScrollView(
-            physics: AppleSprings.scrollPhysics,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: CollapsibleRemindersHeader(
-                  topPadding: topPadding,
-                  title: title,
-                  subtitle: subtitle,
-                  countText: countLabel,
-                  accentColor: accentColor,
-                  palette: palette,
-                  onBack: () => Navigator.of(context).pop(),
-                  trailing: _selectionMode
-                      ? CupertinoButton(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          onPressed: _exitSelection,
-                          child: Text(
-                            'Done',
-                            style: AppleTypography.navTitle(palette.blue),
-                          ),
-                        )
-                      : CupertinoButton(
-                          padding: const EdgeInsets.all(6),
-                          minimumSize: const Size.square(40),
-                          onPressed: () => showRemindersMenuPopover(
-                            context: context,
-                            showCompleted: showCompleted,
-                            currentSort: sortOpt,
-                            isCustomList: customList != null,
-                            canDeleteList:
-                                customList != null && !customList.isDefault,
-                            onToggleShowCompleted: () =>
-                                notifier.toggleShowCompleted(widget.target),
-                            onSelectSort: (opt) =>
-                                notifier.setSortOption(widget.target, opt),
-                            onSelectReminders: () =>
-                                setState(() => _selectionMode = true),
-                            onShowListInfo: customList == null
-                                ? null
-                                : () => showListEditorSheet(
-                                      context: context,
-                                      existing: customList,
-                                      onSave: ({
-                                        required String name,
-                                        required String colorKey,
-                                        required String iconKey,
-                                      }) =>
-                                          notifier.updateList(
-                                        customList.copyWith(
-                                          name: name,
-                                          colorKey: colorKey,
-                                          iconKey: iconKey,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Top Floating Liquid Glass Bar (< back circle left | capsule right).
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, topPadding + 10, 16, 4),
+                child: Row(
+                  children: [
+                    LiquidGlassCircleButton(
+                      icon: CupertinoIcons.chevron_back,
+                      iconSize: 22,
+                      semanticLabel: 'Back',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    const Spacer(),
+                    if (_selectionMode)
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onPressed: _exitSelection,
+                        child: Text(
+                          'Done',
+                          style: AppleTypography.navTitle(palette.blue),
+                        ),
+                      )
+                    else
+                      LiquidGlassCapsule(
+                        actions: [
+                          if (widget.target.smartType == SmartListType.urgent &&
+                              items.isNotEmpty)
+                            LiquidGlassAction(
+                              icon: CupertinoIcons.alarm_fill,
+                              size: 19,
+                              color: const Color(0xFFEC6E96),
+                              onPressed: () => _openUrgentAlarm(items.first),
+                            ),
+                          LiquidGlassAction(
+                            icon: CupertinoIcons.ellipsis,
+                            size: 20,
+                            onPressed: () => showRemindersMenuPopover(
+                              context: context,
+                              showCompleted:
+                                  state.showCompletedFor(widget.target),
+                              currentSort: state.sortOptionFor(widget.target),
+                              isCustomList: customList != null,
+                              canDeleteList:
+                                  customList != null && !customList.isDefault,
+                              viewModeLabel:
+                                  customList != null && sections.isNotEmpty
+                                      ? (customList.viewMode ==
+                                              ListViewMode.columns
+                                          ? 'View as List'
+                                          : 'View as Columns')
+                                      : null,
+                              onToggleViewMode:
+                                  customList != null && sections.isNotEmpty
+                                      ? () => notifier
+                                          .toggleListViewMode(customList.id)
+                                      : null,
+                              onToggleShowCompleted: () =>
+                                  notifier.toggleShowCompleted(widget.target),
+                              onSelectSort: (opt) =>
+                                  notifier.setSortOption(widget.target, opt),
+                              onSelectReminders: () =>
+                                  setState(() => _selectionMode = true),
+                              onShowListInfo: customList == null
+                                  ? null
+                                  : () => showListEditorSheet(
+                                        context: context,
+                                        existing: customList,
+                                        onSave: ({
+                                          required String name,
+                                          required String colorKey,
+                                          required String iconKey,
+                                        }) =>
+                                            notifier.updateList(
+                                          customList.copyWith(
+                                            name: name,
+                                            colorKey: colorKey,
+                                            iconKey: iconKey,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                            onDeleteList:
-                                customList == null || customList.isDefault
-                                    ? null
-                                    : () => _confirmDeleteList(
-                                          customList.id,
-                                          customList.name,
-                                        ),
+                              onDeleteList:
+                                  customList == null || customList.isDefault
+                                      ? null
+                                      : () => _confirmDeleteList(
+                                            customList.id,
+                                            customList.name,
+                                          ),
+                            ),
                           ),
-                          child: Icon(
-                            CupertinoIcons.ellipsis_circle,
-                            size: 23,
-                            color: palette.blue,
+                          LiquidGlassAction(
+                            icon: _showSearch
+                                ? CupertinoIcons.xmark
+                                : CupertinoIcons.search,
+                            size: 19,
+                            onPressed: () {
+                              setState(() {
+                                _showSearch = !_showSearch;
+                                if (!_showSearch) _searchCtrl.clear();
+                              });
+                            },
                           ),
-                        ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
 
-              const SliverToBoxAdapter(child: SizedBox(height: 4)),
+              // Large Accent-Tinted Title.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppleTypography.largeTitle(accentColor),
+                ),
+              ),
 
-              // Main reorderable reminders list.
-              if (items.isNotEmpty)
-                canReorder
-                    ? SliverReorderableList(
-                        itemCount: items.length,
-                        onReorderStart: (_) {
-                          FocusScope.of(context).unfocus();
-                          AppleHaptics.medium();
-                        },
-                        onReorderItem: (oldIdx, newIdx) => notifier
-                            .reorderRemindersInView(items, oldIdx, newIdx),
-                        proxyDecorator: (child, index, animation) {
-                          return AnimatedBuilder(
-                            animation: animation,
-                            builder: (context, c) {
-                              final t = AppleSprings.smoothOut
-                                  .transform(animation.value);
-                              return Transform.scale(
-                                scale: 1.0 + 0.025 * t,
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    color: palette.secondaryElevated,
-                                    shape: ApplePalette.squircle(12),
-                                    shadows: [
-                                      BoxShadow(
-                                        color: palette.dragShadow.withValues(
-                                          alpha: palette.dragShadow.a * t,
-                                        ),
-                                        blurRadius: 24 * t,
-                                        offset: Offset(0, 10 * t),
-                                      ),
-                                    ],
-                                  ),
-                                  child: c,
-                                ),
-                              );
-                            },
-                            child: child,
-                          );
-                        },
-                        itemBuilder: (context, idx) {
-                          final r = items[idx];
-                          final rowColor = _rowAccent(
-                            r,
-                            state,
-                            palette,
-                            accentColor,
-                          );
-                          return ReorderableDelayedDragStartListener(
-                            key: ValueKey('detail_${r.id}'),
-                            index: idx,
-                            child: _buildRow(
-                              context,
-                              r,
-                              state,
-                              notifier,
-                              rowColor,
-                              palette,
-                              showSep: true,
-                            ),
-                          );
-                        },
-                      )
-                    : SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, idx) {
-                          final r = items[idx];
-                          final rowColor = _rowAccent(
-                            r,
-                            state,
-                            palette,
-                            accentColor,
-                          );
-                          return _buildRow(
-                            context,
-                            r,
-                            state,
-                            notifier,
-                            rowColor,
-                            palette,
-                            showSep: true,
-                          );
-                        },
-                      ),
-
-              // Open tap-anywhere space below the last reminder (spawns inline row!).
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (_selectionMode ||
-                        widget.target.smartType == SmartListType.completed) {
-                      return;
-                    }
-                    final editing = state.editingReminderId;
-                    if (editing != null && state.draftIds.contains(editing)) {
-                      notifier.commitInline(editing, target: widget.target);
-                      FocusScope.of(context).unfocus();
-                      return;
-                    }
-                    AppleHaptics.light();
-                    notifier.startInlineReminder(target: widget.target);
-                  },
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      top: 28,
-                      bottom: bottomInset + 84,
-                    ),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: items.isEmpty
-                          ? Text(
-                              widget.target.smartType == SmartListType.completed
-                                  ? 'No Completed Reminders'
-                                  : 'Tap to add a reminder',
-                              style: AppleTypography.subheadline(
-                                palette.labelTertiary,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
+              if (_showSearch)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: CupertinoSearchTextField(
+                    controller: _searchCtrl,
+                    autofocus: true,
+                    placeholder: 'Search in $title…',
+                    borderRadius: BorderRadius.circular(14),
+                    backgroundColor: palette.elevatedCard,
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
+
+              // Body: Columns Board OR Today Time-Slots OR Sectioned List OR Flat List.
+              Expanded(
+                child: isColumns
+                    ? _buildColumnsBoard(
+                        context,
+                        customList,
+                        sections,
+                        items,
+                        state,
+                        notifier,
+                        palette,
+                        accentColor,
+                        bottomInset,
+                      )
+                    : CustomScrollView(
+                        physics: AppleSprings.scrollPhysics,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          if (isToday && !_showSearch)
+                            ..._buildTodayTimeSections(
+                              context,
+                              items,
+                              state,
+                              notifier,
+                              palette,
+                            )
+                          else if (customList != null &&
+                              sections.isNotEmpty &&
+                              !_showSearch)
+                            ..._buildCustomSections(
+                              context,
+                              customList,
+                              sections,
+                              items,
+                              state,
+                              notifier,
+                              palette,
+                              accentColor,
+                            )
+                          else ...[
+                            if (items.isNotEmpty)
+                              SliverList.builder(
+                                itemCount: items.length,
+                                itemBuilder: (context, idx) {
+                                  final r = items[idx];
+                                  final parent = widget.target.isCustom
+                                      ? null
+                                      : state.listById(r.listId);
+                                  final rowColor = parent != null
+                                      ? ApplePalette.swatchColor(
+                                          parent.colorKey,
+                                          palette.isDark,
+                                        )
+                                      : accentColor;
+                                  return _buildRow(
+                                    r,
+                                    state,
+                                    notifier,
+                                    rowColor,
+                                    parent?.name,
+                                    showSep: idx < items.length - 1,
+                                  );
+                                },
+                              ),
+                            if (widget.target.smartType !=
+                                SmartListType.completed)
+                              SliverToBoxAdapter(
+                                child: DottedAddRow(
+                                  hint: items.isEmpty ? 'New Reminder' : null,
+                                  onTap: () => notifier.startInlineReminder(
+                                    target: widget.target,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          SliverToBoxAdapter(
+                            child: SizedBox(height: bottomInset + 100),
+                          ),
+                        ],
+                      ),
               ),
             ],
           ),
 
-          // Frosted Undo glass pill.
+          // Undo glass pill.
           Positioned(
             left: 16,
-            right: 16,
-            bottom: bottomInset + 64,
+            right: 84,
+            bottom: bottomInset + 22,
             child: UndoGlassPill(
               visible: state.undo != null,
               message: state.undo?.message ?? '',
@@ -361,121 +415,417 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
             ),
           ),
 
-          // Bottom frosted toolbar (switches to batch action bar during Select mode!).
+          // Floating circular Liquid Glass `+` button bottom-right!
           if (widget.target.smartType != SmartListType.completed)
             Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _selectionMode
-                  ? FrostedBottomToolbar(
-                      leftLabel: '',
-                      onLeftTap: () {},
-                      customContent: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _BatchIconAction(
-                            icon: CupertinoIcons.flag_fill,
-                            label: 'Flag',
-                            color: _selectedIds.isEmpty
-                                ? palette.labelTertiary
-                                : palette.orange,
-                            onTap: _selectedIds.isEmpty
-                                ? null
-                                : () async {
-                                    await notifier.batchFlag(
-                                      _selectedIds,
-                                      true,
-                                    );
-                                    _exitSelection();
-                                  },
-                          ),
-                          _BatchIconAction(
-                            icon: CupertinoIcons.folder,
-                            label: 'Move',
-                            color: _selectedIds.isEmpty
-                                ? palette.labelTertiary
-                                : palette.blue,
-                            onTap: _selectedIds.isEmpty
-                                ? null
-                                : () => _showMoveBatchSheet(state),
-                          ),
-                          _BatchIconAction(
-                            icon: CupertinoIcons.checkmark_circle_fill,
-                            label: 'Complete',
-                            color: _selectedIds.isEmpty
-                                ? palette.labelTertiary
-                                : palette.green,
-                            onTap: _selectedIds.isEmpty
-                                ? null
-                                : () async {
-                                    await notifier.batchComplete(_selectedIds);
-                                    _exitSelection();
-                                  },
-                          ),
-                          _BatchIconAction(
-                            icon: CupertinoIcons.trash_fill,
-                            label: 'Delete',
-                            color: _selectedIds.isEmpty
-                                ? palette.labelTertiary
-                                : palette.red,
-                            onTap: _selectedIds.isEmpty
-                                ? null
-                                : () async {
-                                    await notifier.batchDelete(_selectedIds);
-                                    _exitSelection();
-                                  },
-                          ),
-                        ],
-                      ),
-                    )
-                  : FrostedBottomToolbar(
-                      leftLabel: 'New Reminder',
-                      leftColor: widget.target.smartType == SmartListType.all
-                          ? palette.blue
-                          : accentColor,
-                      onLeftTap: () => notifier.startInlineReminder(
-                        target: widget.target,
-                      ),
-                    ),
+              right: 20,
+              bottom: bottomInset > 0 ? bottomInset + 14 : 22,
+              child: FloatingGlassAddButton(
+                color: fabColor,
+                onPressed: () => _openNewReminder(state, fabColor),
+              ),
             ),
         ],
       ),
     );
   }
 
-  Color _rowAccent(
-    ReminderItem r,
+  /// Screenshot 1: Today grouped into Morning / Afternoon / Tonight + dotted rows!
+  List<Widget> _buildTodayTimeSections(
+    BuildContext context,
+    List<ReminderItem> items,
     RemindersState state,
+    RemindersNotifier notifier,
     ApplePalette palette,
-    Color fallback,
   ) {
-    if (widget.target.isCustom) return fallback;
-    final parentList = state.listById(r.listId);
-    if (parentList == null) return fallback;
-    return ApplePalette.swatchColor(parentList.colorKey, palette.isDark);
+    final now = DateTime.now();
+    final slotHours = {
+      DayTimeSlot.morning: 9,
+      DayTimeSlot.afternoon: 14,
+      DayTimeSlot.tonight: 19,
+    };
+
+    final slivers = <Widget>[];
+    for (final slot in DayTimeSlot.values) {
+      final slotItems = items.where((r) => r.timeSlot == slot).toList();
+      final dueTime = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        slotHours[slot]!,
+        0,
+      );
+
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+            child: Text(
+              slot.label,
+              style: AppleTypography.subheadline(palette.labelSecondary)
+                  .copyWith(fontWeight: FontWeight.w600, fontSize: 15.5),
+            ),
+          ),
+        ),
+      );
+
+      if (slotItems.isNotEmpty) {
+        slivers.add(
+          SliverList.builder(
+            itemCount: slotItems.length,
+            itemBuilder: (context, idx) {
+              final r = slotItems[idx];
+              final parent = state.listById(r.listId);
+              final rowColor = parent != null
+                  ? ApplePalette.swatchColor(parent.colorKey, palette.isDark)
+                  : palette.blue;
+              return _buildRow(
+                r,
+                state,
+                notifier,
+                rowColor,
+                parent?.name,
+                showSep: false,
+                forcedDue: dueTime,
+                forcedHasTime: true,
+              );
+            },
+          ),
+        );
+      }
+
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              DottedAddRow(
+                onTap: () => notifier.startInlineReminder(
+                  target: widget.target,
+                  forcedDueDate: dueTime,
+                  forcedHasTime: true,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Container(
+                  height: ApplePalette.hairline,
+                  color: palette.separator.withValues(alpha: 0.65),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return slivers;
+  }
+
+  /// Screenshot 3: Groceries & sectioned lists with bold collapsible headers + dotted rows!
+  List<Widget> _buildCustomSections(
+    BuildContext context,
+    ReminderList list,
+    List<ReminderSection> sections,
+    List<ReminderItem> items,
+    RemindersState state,
+    RemindersNotifier notifier,
+    ApplePalette palette,
+    Color accentColor,
+  ) {
+    final slivers = <Widget>[];
+    for (final sec in sections) {
+      final secItems = items.where((r) => r.sectionId == sec.id).toList();
+      slivers.add(
+        SliverToBoxAdapter(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              AppleHaptics.selection();
+              notifier.toggleSectionCollapsed(sec.id);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+              child: Row(
+                children: [
+                  Text(
+                    sec.name,
+                    style: AppleTypography.sectionTitle(palette.labelPrimary)
+                        .copyWith(fontSize: 19),
+                  ),
+                  const Spacer(),
+                  AnimatedRotation(
+                    turns: sec.isCollapsed ? -0.25 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: AppleSprings.smoothOut,
+                    child: Icon(
+                      CupertinoIcons.chevron_down,
+                      size: 16,
+                      color: palette.labelPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      if (!sec.isCollapsed) {
+        if (secItems.isNotEmpty) {
+          slivers.add(
+            SliverList.builder(
+              itemCount: secItems.length,
+              itemBuilder: (context, idx) {
+                final r = secItems[idx];
+                return _buildRow(
+                  r,
+                  state,
+                  notifier,
+                  accentColor,
+                  null,
+                  showSep: false,
+                  forcedSectionId: sec.id,
+                );
+              },
+            ),
+          );
+        }
+        slivers.add(
+          SliverToBoxAdapter(
+            child: DottedAddRow(
+              onTap: () => notifier.startInlineReminder(
+                target: widget.target,
+                forcedSectionId: sec.id,
+              ),
+            ),
+          ),
+        );
+      }
+
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Container(
+              height: ApplePalette.hairline,
+              color: palette.separator.withValues(alpha: 0.65),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Any unsectioned items fall cleanly underneath.
+    final orphan = items.where((r) => r.sectionId == null).toList();
+    if (orphan.isNotEmpty) {
+      slivers.add(
+        SliverList.builder(
+          itemCount: orphan.length,
+          itemBuilder: (context, idx) => _buildRow(
+            orphan[idx],
+            state,
+            notifier,
+            accentColor,
+            null,
+            showSep: idx < orphan.length - 1,
+          ),
+        ),
+      );
+    }
+    return slivers;
+  }
+
+  /// Screenshot 8: Horizontally scrollable Kanban Columns Board view!
+  Widget _buildColumnsBoard(
+    BuildContext context,
+    ReminderList list,
+    List<ReminderSection> sections,
+    List<ReminderItem> items,
+    RemindersState state,
+    RemindersNotifier notifier,
+    ApplePalette palette,
+    Color accentColor,
+    double bottomInset,
+  ) {
+    final colWidth = MediaQuery.sizeOf(context).width * 0.78;
+    return ListView.separated(
+      scrollDirection: Axis.horizontal,
+      physics: AppleSprings.scrollPhysics,
+      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomInset + 96),
+      itemCount: sections.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 14),
+      itemBuilder: (context, idx) {
+        final sec = sections[idx];
+        final colItems = items.where((r) => r.sectionId == sec.id).toList();
+
+        return SizedBox(
+          width: colWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                child: Row(
+                  children: [
+                    Text(
+                      sec.name,
+                      style: AppleTypography.sectionTitle(palette.labelPrimary)
+                          .copyWith(fontSize: 19),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: () => _openNewReminder(
+                        state,
+                        accentColor,
+                        sectionId: sec.id,
+                      ),
+                      child: Icon(
+                        CupertinoIcons.add_circled,
+                        size: 20,
+                        color: palette.labelTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  physics: AppleSprings.scrollPhysics,
+                  itemCount: colItems.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, rIdx) {
+                    final r = colItems[rIdx];
+                    return GestureDetector(
+                      onTap: () => showReminderDetailsSheet(
+                        context: context,
+                        reminder: r,
+                        lists: state.lists,
+                        allExistingTags: state.allTags,
+                        onSave: notifier.saveReminder,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(8, 12, 14, 12),
+                        decoration: BoxDecoration(
+                          color: palette.elevatedCard,
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF000000).withValues(
+                                alpha: palette.isDark ? 0.45 : 0.045,
+                              ),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ReminderCheckbox(
+                              checked: r.isCompleted,
+                              accentColor: accentColor,
+                              onChanged: () => notifier.toggleComplete(r.id),
+                            ),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      r.title,
+                                      style: AppleTypography.body(
+                                        r.isCompleted
+                                            ? palette.labelSecondary
+                                            : palette.labelPrimary,
+                                      ).copyWith(
+                                        decoration: r.isCompleted
+                                            ? TextDecoration.lineThrough
+                                            : TextDecoration.none,
+                                      ),
+                                    ),
+                                    if (r.dueDate != null ||
+                                        r.repeatRule != RepeatRule.never) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        [
+                                          if (r.dueDate != null)
+                                            DateFormatters.dueBadge(
+                                              r.dueDate!,
+                                              hasTime: r.hasTime,
+                                            ),
+                                          if (r.repeatRule != RepeatRule.never)
+                                            r.repeatRule.label,
+                                        ].join(', '),
+                                        style: AppleTypography.footnote(
+                                          r.isOverdue
+                                              ? palette.red
+                                              : palette.labelSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                    if (r.notes.trim().isNotEmpty) ...[
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        r.notes.trim(),
+                                        style: AppleTypography.notes(
+                                          palette.labelSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                    if (r.tags.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: [
+                                          for (final t in r.tags)
+                                            Text(
+                                              '#$t',
+                                              style: AppleTypography.footnote(
+                                                palette.isDark
+                                                    ? const Color(0xFF7CB8FF)
+                                                    : const Color(0xFF4B7399),
+                                              ).copyWith(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildRow(
-    BuildContext context,
     ReminderItem r,
     RemindersState state,
     RemindersNotifier notifier,
     Color rowColor,
-    ApplePalette palette, {
+    String? listBadgeLabel, {
     required bool showSep,
+    DateTime? forcedDue,
+    bool forcedHasTime = false,
+    String? forcedSectionId,
   }) {
-    final parentList =
-        widget.target.isCustom ? null : state.listById(r.listId);
-
     return ReminderRow(
       key: ValueKey('row_${r.id}'),
       reminder: r,
       accentColor: rowColor,
-      listBadgeLabel: parentList?.name,
-      listBadgeColor: parentList != null
-          ? ApplePalette.swatchColor(parentList.colorKey, palette.isDark)
-          : null,
+      listBadgeLabel: listBadgeLabel,
+      listBadgeColor: rowColor,
       isEditing: state.editingReminderId == r.id,
       focusToken: state.focusToken,
       showSeparator: showSep,
@@ -496,6 +846,9 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
         r.id,
         target: widget.target,
         createNextAfter: createNextAfter,
+        forcedDueDate: forcedDue,
+        forcedHasTime: forcedHasTime,
+        forcedSectionId: forcedSectionId,
       ),
       onRequestFocus: () => notifier.requestFocus(r.id),
       onToggleFlag: () => notifier.toggleFlag(r.id),
@@ -507,44 +860,6 @@ class _ListDetailScreenState extends ConsumerState<ListDetailScreen> {
         lists: state.lists,
         allExistingTags: state.allTags,
         onSave: notifier.saveReminder,
-      ),
-    );
-  }
-}
-
-class _BatchIconAction extends StatelessWidget {
-  const _BatchIconAction({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap == null
-          ? null
-          : () {
-              AppleHaptics.light();
-              onTap!();
-            },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 21, color: color),
-            const SizedBox(height: 2),
-            Text(label, style: AppleTypography.caption(color)),
-          ],
-        ),
       ),
     );
   }

@@ -1,9 +1,11 @@
-/// Smart list categories shown on the Apple Reminders Home dashboard.
+/// Smart list categories shown on the iOS 26 Apple Reminders Home dashboard.
 enum SmartListType {
   today,
   scheduled,
   all,
   flagged,
+  urgent,
+  groceries,
   completed;
 
   String get title => switch (this) {
@@ -11,8 +13,30 @@ enum SmartListType {
         SmartListType.scheduled => 'Scheduled',
         SmartListType.all => 'All',
         SmartListType.flagged => 'Flagged',
+        SmartListType.urgent => 'Urgent',
+        SmartListType.groceries => 'Groceries',
         SmartListType.completed => 'Completed',
       };
+}
+
+/// Time-of-day grouping used inside the Today view (Screenshot 1).
+enum DayTimeSlot {
+  morning('Morning'),
+  afternoon('Afternoon'),
+  tonight('Tonight');
+
+  const DayTimeSlot(this.label);
+  final String label;
+}
+
+/// Display layout toggle for custom lists (List vs Kanban Columns — Screenshot 8).
+enum ListViewMode {
+  list,
+  columns;
+
+  static ListViewMode fromName(String? raw) {
+    return raw == 'columns' ? ListViewMode.columns : ListViewMode.list;
+  }
 }
 
 /// Reminder priority tiers matching Apple Reminders' `!`, `!!`, `!!!`.
@@ -56,7 +80,6 @@ enum RepeatRule {
     );
   }
 
-  /// Calculates the next occurrence after [base] when completing a repeating reminder.
   DateTime? nextOccurrence(DateTime base) {
     switch (this) {
       case RepeatRule.never:

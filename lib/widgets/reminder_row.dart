@@ -638,6 +638,7 @@ class _ReminderRowState extends State<ReminderRow>
   bool _hasMetadata(ReminderItem r) =>
       r.dueDate != null ||
       r.repeatRule != RepeatRule.never ||
+      r.isUrgent ||
       r.tags.isNotEmpty ||
       widget.listBadgeLabel != null;
 
@@ -646,16 +647,19 @@ class _ReminderRowState extends State<ReminderRow>
     final dateColor = overdue ? palette.red : palette.labelSecondary;
 
     return Wrap(
-      spacing: 8,
-      runSpacing: 4,
+      spacing: 7,
+      runSpacing: 3,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (widget.listBadgeLabel != null)
+          Text(
+            widget.listBadgeLabel!,
+            style: AppleTypography.footnote(palette.labelSecondary),
+          ),
         if (r.dueDate != null)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(CupertinoIcons.calendar, size: 12.5, color: dateColor),
-              const SizedBox(width: 3.5),
               Text(
                 DateFormatters.dueBadge(r.dueDate!, hasTime: r.hasTime),
                 style: AppleTypography.footnote(dateColor).copyWith(
@@ -663,45 +667,34 @@ class _ReminderRowState extends State<ReminderRow>
                 ),
               ),
               if (r.repeatRule != RepeatRule.never) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
                 Icon(
                   CupertinoIcons.repeat,
-                  size: 12,
-                  color: palette.labelSecondary,
+                  size: 12.5,
+                  color: dateColor,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  r.repeatRule.label,
+                  style: AppleTypography.footnote(dateColor),
                 ),
               ],
             ],
           ),
-        for (final tag in r.tags)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: palette.pillFill,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '#$tag',
-              style: AppleTypography.caption(palette.labelSecondary),
-            ),
+        if (r.isUrgent)
+          Icon(
+            CupertinoIcons.alarm_fill,
+            size: 13.5,
+            color: overdue ? palette.red : palette.labelSecondary,
           ),
-        if (widget.listBadgeLabel != null)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(
-                  color: widget.listBadgeColor ?? palette.blue,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                widget.listBadgeLabel!,
-                style: AppleTypography.caption(palette.labelSecondary),
-              ),
-            ],
+        for (final tag in r.tags)
+          Text(
+            '#$tag',
+            style: AppleTypography.footnote(
+              palette.isDark
+                  ? const Color(0xFF7CB8FF)
+                  : const Color(0xFF4B7399),
+            ).copyWith(fontWeight: FontWeight.w500),
           ),
       ],
     );

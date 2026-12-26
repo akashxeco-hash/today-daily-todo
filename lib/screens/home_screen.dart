@@ -1,18 +1,17 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import '../models/reminder_enums.dart';
-import '../models/reminder_item.dart';
 import '../models/reminder_list.dart';
 import '../providers/reminders_providers.dart';
 import '../sheets/list_editor_sheet.dart';
+import '../sheets/new_reminder_sheet.dart';
 import '../sheets/reminder_details_sheet.dart';
 import '../theme/apple_palette.dart';
 import '../theme/apple_springs.dart';
 import '../theme/apple_typography.dart';
-import '../widgets/frosted_chrome.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/list_icon_badge.dart';
 import '../widgets/reminder_row.dart';
 import '../widgets/smart_list_card.dart';
@@ -20,13 +19,14 @@ import '../widgets/undo_glass_pill.dart';
 import 'list_detail_screen.dart';
 import 'scheduled_screen.dart';
 
-/// Complete 1:1 Apple Reminders Home Screen (Lists Dashboard):
-/// - Frosted top bar with Edit mode toggle (toggle/reorder Smart Lists & My Lists)
-/// - Real-time pill CupertinoSearchTextField across titles, notes, URLs & #tags
-/// - 2-column squircle Smart Lists Grid (Today live day, Scheduled, All, Flagged, Completed)
-/// - Inset Grouped "My Lists" section with swipe-to-edit/delete
-/// - Dynamic "Tags" pill wrap
-/// - Frosted Bottom Toolbar (`+ New Reminder` | `Add List`)
+/// Exact iOS 26 Liquid Glass Home Dashboard matching Screenshot 7:
+/// - Floating top-right capsule `[Add List | ••• | Search]`
+/// - 2-column vibrant gradient Smart List squircle cards (Today, Scheduled,
+///   All, Flagged, Urgent, Groceries)
+/// - Elevated rounded-24 My Lists card with collapsible Folder groups (Travel)
+///   and "This list is shared" subtitles
+/// - Tags pill wrap (`All Tags`, `#work`, `#home`, etc.)
+/// - Floating circular blue `+` action button bottom-right
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -36,7 +36,9 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  bool _showSearch = false;
   bool _editMode = false;
+  final Set<String> _collapsedGroups = {};
 
   @override
   void dispose() {
@@ -52,6 +54,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
       return;
     }
+    if (type == SmartListType.groceries) {
+      final groc = ref.read(remindersProvider).groceriesList;
+      if (groc != null) {
+        Navigator.of(context).push(
+          CupertinoPageRoute<void>(
+            builder: (_) =>
+                ListDetailScreen(target: ListViewTarget.custom(groc.id)),
+          ),
+        );
+        return;
+      }
+    }
     Navigator.of(context).push(
       CupertinoPageRoute<void>(
         builder: (_) => ListDetailScreen(target: ListViewTarget.smart(type)),
@@ -63,9 +77,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (_editMode) return;
     Navigator.of(context).push(
       CupertinoPageRoute<void>(
-        builder: (_) => ListDetailScreen(
-          target: ListViewTarget.custom(listId),
-        ),
+        builder: (_) =>
+            ListDetailScreen(target: ListViewTarget.custom(listId)),
       ),
     );
   }
@@ -76,6 +89,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       CupertinoPageRoute<void>(
         builder: (_) => ListDetailScreen(target: ListViewTarget.tag(tag)),
       ),
+    );
+  }
+
+  void _openAddList() {
+    final notifier = ref.read(remindersProvider.notifier);
+    showListEditorSheet(
+      context: context,
+      onSave: ({
+        required String name,
+        required String colorKey,
+        required String iconKey,
+      }) async {
+        await notifier.createList(
+          name: name,
+          colorKey: colorKey,
+          iconKey: iconKey,
+        );
+      },
+    );
+  }
+
+  void _openNewReminder(RemindersState state) {
+    final notifier = ref.read(remindersProvider.notifier);
+    showNewReminderSheet(
+      context: context,
+      lists: state.lists,
+      defaultListId: state.defaultList.id,
+      onCreate: notifier.createReminder,
     );
   }
 
@@ -107,24 +148,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  void _openQuickAdd(RemindersState state) {
-    final notifier = ref.read(remindersProvider.notifier);
-    final now = DateTime.now();
-    showReminderDetailsSheet(
+  void _showHomeMenu() {
+    showCupertinoModalPopup<void>(
       context: context,
-      isNew: true,
-      reminder: ReminderItem(
-        id: const Uuid().v4(),
-        listId: state.defaultList.id,
-        title: '',
-        dueDate: DateTime(now.year, now.month, now.day),
-        sortOrder: state.reminders.length,
-        createdAt: now,
-        notificationId: 0,
+      builder: (ctx) => CupertinoActionSheet(
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              setState(() => _editMode = !_editMode);
+            },
+            child: Text(_editMode ? 'Done Editing Lists' : 'Edit Lists'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _openSmart(SmartListType.completed);
+            },
+            child: const Text('View Completed'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
       ),
-      lists: state.lists,
-      allExistingTags: state.allTags,
-      onSave: notifier.createReminder,
     );
   }
 
@@ -143,7 +192,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
-    final searching = state.searchQuery.trim().isNotEmpty;
+    final searching = _showSearch && state.searchQuery.trim().isNotEmpty;
     final searchHits = state.searchResults;
     final visibleSmarts =
         state.smartConfigs.where((c) => c.isVisible).toList();
@@ -157,64 +206,85 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             physics: AppleSprings.scrollPhysics,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
-              // Clean transparent top header with Edit / Done toggle.
+              // Floating top-right Liquid Glass capsule [Add List | ••• | Search].
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(16, topPadding + 4, 12, 4),
+                  padding: EdgeInsets.fromLTRB(16, topPadding + 10, 16, 12),
                   child: Row(
                     children: [
+                      if (_editMode)
+                        CupertinoButton(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          onPressed: () => setState(() => _editMode = false),
+                          child: Text(
+                            'Done',
+                            style: AppleTypography.navTitle(palette.blue),
+                          ),
+                        ),
                       const Spacer(),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        minimumSize: Size.zero,
-                        onPressed: () {
-                          AppleHaptics.selection();
-                          setState(() => _editMode = !_editMode);
-                        },
-                        child: Text(
-                          _editMode ? 'Done' : 'Edit',
-                          style: _editMode
-                              ? AppleTypography.navTitle(palette.blue)
-                              : AppleTypography.body(palette.blue),
-                        ),
+                      LiquidGlassCapsule(
+                        actions: [
+                          LiquidGlassAction(
+                            icon: CupertinoIcons.text_badge_plus,
+                            size: 20,
+                            onPressed: _openAddList,
+                          ),
+                          LiquidGlassAction(
+                            icon: CupertinoIcons.ellipsis,
+                            size: 20,
+                            onPressed: _showHomeMenu,
+                          ),
+                          LiquidGlassAction(
+                            icon: _showSearch
+                                ? CupertinoIcons.xmark
+                                : CupertinoIcons.search,
+                            size: 19,
+                            onPressed: () {
+                              setState(() {
+                                _showSearch = !_showSearch;
+                                if (!_showSearch) {
+                                  _searchCtrl.clear();
+                                  notifier.setSearchQuery('');
+                                }
+                              });
+                            },
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
 
-              // Authentic pill-shaped iOS search bar.
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
-                  child: CupertinoSearchTextField(
-                    controller: _searchCtrl,
-                    placeholder: 'Search',
-                    borderRadius: BorderRadius.circular(11),
-                    backgroundColor: palette.searchFill,
-                    style: AppleTypography.body(palette.labelPrimary),
-                    placeholderStyle:
-                        AppleTypography.body(palette.labelSecondary),
-                    onChanged: notifier.setSearchQuery,
-                    onSuffixTap: () {
-                      _searchCtrl.clear();
-                      notifier.setSearchQuery('');
-                    },
+              // Expandable frosted search field when Search icon is tapped.
+              if (_showSearch)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: CupertinoSearchTextField(
+                      controller: _searchCtrl,
+                      autofocus: true,
+                      placeholder: 'Search titles, notes, #tags…',
+                      borderRadius: BorderRadius.circular(16),
+                      backgroundColor: palette.elevatedCard,
+                      style: AppleTypography.body(palette.labelPrimary),
+                      placeholderStyle:
+                          AppleTypography.body(palette.labelSecondary),
+                      onChanged: notifier.setSearchQuery,
+                      onSuffixTap: () {
+                        _searchCtrl.clear();
+                        notifier.setSearchQuery('');
+                      },
+                    ),
                   ),
                 ),
-              ),
 
               if (searching) ...[
                 if (searchHits.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 48,
-                      ),
+                      padding: const EdgeInsets.all(40),
                       child: Center(
                         child: Text(
                           'No Results',
@@ -270,65 +340,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     },
                   ),
               ] else ...[
-                // EDIT MODE: Smart List toggle & reorder card.
+                // EDIT MODE: Smart List toggles & reorder.
                 if (_editMode)
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverToBoxAdapter(
-                      child: ClipPath(
-                        clipper:
-                            ShapeBorderClipper(shape: ApplePalette.squircle()),
-                        child: ColoredBox(
-                          color: palette.elevatedCard,
-                          child: Column(
-                            children: [
-                              for (var i = 0;
-                                  i < state.smartConfigs.length;
-                                  i++) ...[
-                                _SmartEditRow(
-                                  type: state.smartConfigs[i].type,
-                                  isVisible: state.smartConfigs[i].isVisible,
-                                  palette: palette,
-                                  onToggle: () {
-                                    AppleHaptics.light();
+                      child: _ElevatedCard(
+                        palette: palette,
+                        child: Column(
+                          children: [
+                            for (var i = 0;
+                                i < state.smartConfigs.length;
+                                i++) ...[
+                              _SmartEditRow(
+                                type: state.smartConfigs[i].type,
+                                isVisible: state.smartConfigs[i].isVisible,
+                                palette: palette,
+                                onToggle: () =>
                                     notifier.toggleSmartListVisibility(
-                                      state.smartConfigs[i].type,
-                                    );
-                                  },
-                                  onMoveUp: i > 0
-                                      ? () {
-                                          AppleHaptics.selection();
-                                          notifier.reorderSmartLists(i, i - 1);
-                                        }
-                                      : null,
-                                  onMoveDown: i < state.smartConfigs.length - 1
-                                      ? () {
-                                          AppleHaptics.selection();
-                                          notifier.reorderSmartLists(i, i + 1);
-                                        }
-                                      : null,
+                                  state.smartConfigs[i].type,
                                 ),
-                                if (i < state.smartConfigs.length - 1)
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 54),
-                                    child: Container(
-                                      height: ApplePalette.hairline,
-                                      color: palette.separator,
-                                    ),
-                                  ),
-                              ],
+                                onMoveUp: i > 0
+                                    ? () =>
+                                        notifier.reorderSmartLists(i, i - 1)
+                                    : null,
+                                onMoveDown: i < state.smartConfigs.length - 1
+                                    ? () =>
+                                        notifier.reorderSmartLists(i, i + 1)
+                                    : null,
+                              ),
+                              if (i < state.smartConfigs.length - 1)
+                                _sep(palette, left: 54),
                             ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
                   )
                 else
-                  // 2-Column Smart Lists Grid.
+                  // 2-Column Vibrant Gradient Smart Lists Grid (Screenshot 7!).
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverToBoxAdapter(
-                      child: _SmartGrid(
+                      child: _SmartGradientGrid(
                         configs: visibleSmarts,
                         state: state,
                         onTap: _openSmart,
@@ -339,7 +393,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 // My Lists Section Header.
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 24, 22, 8),
+                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 10),
                     child: Text(
                       'My Lists',
                       style: AppleTypography.sectionTitle(palette.labelPrimary),
@@ -347,81 +401,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
 
-                // Inset Grouped My Lists card.
+                // Elevated Rounded-24 My Lists Card with Collapsible Groups!
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   sliver: SliverToBoxAdapter(
-                    child: ClipPath(
-                      clipper:
-                          ShapeBorderClipper(shape: ApplePalette.squircle()),
-                      child: ColoredBox(
-                        color: palette.elevatedCard,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (var i = 0; i < state.lists.length; i++) ...[
-                              _MyListRow(
-                                list: state.lists[i],
-                                count: state.countForList(state.lists[i].id),
-                                editMode: _editMode,
-                                palette: palette,
-                                onTap: () => _openCustomList(state.lists[i].id),
-                                onEdit: () => showListEditorSheet(
-                                  context: context,
-                                  existing: state.lists[i],
-                                  onSave: ({
-                                    required String name,
-                                    required String colorKey,
-                                    required String iconKey,
-                                  }) =>
-                                      notifier.updateList(
-                                    state.lists[i].copyWith(
-                                      name: name,
-                                      colorKey: colorKey,
-                                      iconKey: iconKey,
-                                    ),
-                                  ),
-                                ),
-                                onDelete: state.lists[i].isDefault
-                                    ? null
-                                    : () => _confirmDeleteCustomList(
-                                          state.lists[i],
-                                        ),
-                                onMoveUp: _editMode && i > 0
-                                    ? () {
-                                        AppleHaptics.selection();
-                                        notifier.reorderLists(i, i - 1);
-                                      }
-                                    : null,
-                                onMoveDown:
-                                    _editMode && i < state.lists.length - 1
-                                        ? () {
-                                            AppleHaptics.selection();
-                                            notifier.reorderLists(i, i + 1);
-                                          }
-                                        : null,
-                              ),
-                              if (i < state.lists.length - 1)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 56),
-                                  child: Container(
-                                    height: ApplePalette.hairline,
-                                    color: palette.separator,
-                                  ),
-                                ),
-                            ],
-                          ],
-                        ),
-                      ),
+                    child: _ElevatedCard(
+                      palette: palette,
+                      child: _buildGroupedListsBody(state, notifier, palette),
                     ),
                   ),
                 ),
 
-                // Dynamic Tags Section (appears automatically whenever tags exist).
+                // Tags Section matching Screenshot 7!
                 if (tags.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 24, 22, 8),
+                      padding: const EdgeInsets.fromLTRB(22, 26, 22, 10),
                       child: Text(
                         'Tags',
                         style:
@@ -432,41 +427,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverToBoxAdapter(
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: ShapeDecoration(
-                          color: palette.elevatedCard,
-                          shape: ApplePalette.squircle(),
-                        ),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final tag in tags)
-                              GestureDetector(
-                                onTap: () {
-                                  AppleHaptics.selection();
-                                  _openTag(tag);
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: palette.pillFill,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: Text(
-                                    '#$tag',
-                                    style: AppleTypography.subheadline(
-                                      palette.labelPrimary,
-                                    ).copyWith(fontWeight: FontWeight.w500),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _TagPill(
+                            label: 'All Tags',
+                            palette: palette,
+                            onTap: () => _openSmart(SmartListType.all),
+                          ),
+                          for (final tag in tags)
+                            _TagPill(
+                              label: '#$tag',
+                              palette: palette,
+                              onTap: () => _openTag(tag),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -474,16 +450,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
 
               SliverToBoxAdapter(
-                child: SizedBox(height: bottomInset + 92),
+                child: SizedBox(height: bottomInset + 104),
               ),
             ],
           ),
 
-          // Undo glass pill.
+          // Undo frosted pill.
           Positioned(
             left: 16,
-            right: 16,
-            bottom: bottomInset + 64,
+            right: 84,
+            bottom: bottomInset + 22,
             child: UndoGlassPill(
               visible: state.undo != null,
               message: state.undo?.message ?? '',
@@ -491,39 +467,239 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
 
-          // Frosted Bottom Toolbar: `+ New Reminder` | `Add List`.
+          // Floating Liquid Glass circular Blue `+` button bottom-right!
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: FrostedBottomToolbar(
-              leftLabel: 'New Reminder',
-              rightLabel: 'Add List',
-              onLeftTap: () => _openQuickAdd(state),
-              onRightTap: () => showListEditorSheet(
-                context: context,
-                onSave: ({
-                  required String name,
-                  required String colorKey,
-                  required String iconKey,
-                }) async {
-                  await notifier.createList(
-                    name: name,
-                    colorKey: colorKey,
-                    iconKey: iconKey,
-                  );
-                },
-              ),
+            right: 20,
+            bottom: bottomInset > 0 ? bottomInset + 14 : 22,
+            child: FloatingGlassAddButton(
+              color: palette.blue,
+              onPressed: () => _openNewReminder(state),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildGroupedListsBody(
+    RemindersState state,
+    RemindersNotifier notifier,
+    ApplePalette palette,
+  ) {
+    final rows = <Widget>[];
+    final renderedGroups = <String>{};
+
+    // Keep Groceries visible under Smart Lists only, or let custom lists show cleanly.
+    final displayLists =
+        state.lists.where((l) => !l.isGroceries).toList();
+
+    for (var i = 0; i < displayLists.length; i++) {
+      final list = displayLists[i];
+      final group = list.groupName;
+
+      if (group != null && group.isNotEmpty) {
+        if (renderedGroups.contains(group)) continue;
+        renderedGroups.add(group);
+        final members = displayLists.where((l) => l.groupName == group).toList();
+        final collapsed = _collapsedGroups.contains(group);
+
+        rows.add(
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              AppleHaptics.selection();
+              setState(() {
+                if (collapsed) {
+                  _collapsedGroups.remove(group);
+                } else {
+                  _collapsedGroups.add(group);
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              child: Row(
+                children: [
+                  Icon(
+                    CupertinoIcons.folder,
+                    size: 24,
+                    color: palette.labelSecondary,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      group,
+                      style: AppleTypography.body(palette.labelPrimary)
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: collapsed ? -0.25 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: AppleSprings.smoothOut,
+                    child: Icon(
+                      CupertinoIcons.chevron_down,
+                      size: 16,
+                      color: palette.labelSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        if (!collapsed) {
+          for (final m in members) {
+            rows.add(_sep(palette, left: 72));
+            rows.add(
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: _MyListRow(
+                  list: m,
+                  count: state.countForList(m.id),
+                  editMode: _editMode,
+                  palette: palette,
+                  onTap: () => _openCustomList(m.id),
+                  onEdit: () => showListEditorSheet(
+                    context: context,
+                    existing: m,
+                    onSave: ({
+                      required String name,
+                      required String colorKey,
+                      required String iconKey,
+                    }) =>
+                        notifier.updateList(
+                      m.copyWith(
+                        name: name,
+                        colorKey: colorKey,
+                        iconKey: iconKey,
+                      ),
+                    ),
+                  ),
+                  onDelete: m.isDefault ? null : () => _confirmDeleteCustomList(m),
+                ),
+              ),
+            );
+          }
+        }
+      } else {
+        rows.add(
+          _MyListRow(
+            list: list,
+            count: state.countForList(list.id),
+            editMode: _editMode,
+            palette: palette,
+            onTap: () => _openCustomList(list.id),
+            onEdit: () => showListEditorSheet(
+              context: context,
+              existing: list,
+              onSave: ({
+                required String name,
+                required String colorKey,
+                required String iconKey,
+              }) =>
+                  notifier.updateList(
+                list.copyWith(
+                  name: name,
+                  colorKey: colorKey,
+                  iconKey: iconKey,
+                ),
+              ),
+            ),
+            onDelete:
+                list.isDefault ? null : () => _confirmDeleteCustomList(list),
+          ),
+        );
+      }
+
+      if (i < displayLists.length - 1) {
+        rows.add(_sep(palette, left: 60));
+      }
+    }
+
+    return Column(mainAxisSize: MainAxisSize.min, children: rows);
+  }
+
+  Widget _sep(ApplePalette palette, {double left = 56}) => Padding(
+        padding: EdgeInsets.only(left: left),
+        child: Container(
+          height: ApplePalette.hairline,
+          color: palette.separator.withValues(alpha: 0.55),
+        ),
+      );
 }
 
-class _SmartGrid extends StatelessWidget {
-  const _SmartGrid({
+class _ElevatedCard extends StatelessWidget {
+  const _ElevatedCard({required this.palette, required this.child});
+  final ApplePalette palette;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.elevatedCard,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF000000)
+                .withValues(alpha: palette.isDark ? 0.45 : 0.045),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
+class _TagPill extends StatelessWidget {
+  const _TagPill({
+    required this.label,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final String label;
+  final ApplePalette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        AppleHaptics.selection();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: palette.elevatedCard,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000)
+                  .withValues(alpha: palette.isDark ? 0.35 : 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Text(
+          label,
+          style: AppleTypography.subheadline(palette.labelPrimary)
+              .copyWith(fontWeight: FontWeight.w500),
+        ),
+      ),
+    );
+  }
+}
+
+class _SmartGradientGrid extends StatelessWidget {
+  const _SmartGradientGrid({
     required this.configs,
     required this.state,
     required this.onTap,
@@ -551,7 +727,7 @@ class _SmartGrid extends StatelessWidget {
                 onTap: () => onTap(first),
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: second != null
                   ? SmartListCard(
@@ -565,7 +741,7 @@ class _SmartGrid extends StatelessWidget {
         ),
       );
       if (i + 2 < configs.length) {
-        rows.add(const SizedBox(height: 14));
+        rows.add(const SizedBox(height: 12));
       }
     }
     return Column(children: rows);
@@ -592,7 +768,7 @@ class _SmartEditRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
           GestureDetector(
@@ -651,8 +827,6 @@ class _MyListRow extends StatefulWidget {
     required this.onTap,
     required this.onEdit,
     this.onDelete,
-    this.onMoveUp,
-    this.onMoveDown,
   });
 
   final ReminderList list;
@@ -662,8 +836,6 @@ class _MyListRow extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback? onDelete;
-  final VoidCallback? onMoveUp;
-  final VoidCallback? onMoveDown;
 
   @override
   State<_MyListRow> createState() => _MyListRowState();
@@ -788,8 +960,8 @@ class _MyListRowState extends State<_MyListRow>
                 color: p.elevatedCard,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10.5,
+                    horizontal: 16,
+                    vertical: 11.5,
                   ),
                   child: Row(
                     children: [
@@ -797,15 +969,27 @@ class _MyListRowState extends State<_MyListRow>
                         colorKey: widget.list.colorKey,
                         iconKey: widget.list.iconKey,
                         isDark: p.isDark,
-                        size: 30,
+                        size: 32,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 13),
                       Expanded(
-                        child: Text(
-                          widget.list.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppleTypography.body(p.labelPrimary),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.list.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppleTypography.body(p.labelPrimary),
+                            ),
+                            if (widget.list.isShared)
+                              Text(
+                                'This list is shared',
+                                style: AppleTypography.footnote(
+                                  p.labelSecondary,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       if (widget.editMode) ...[
@@ -819,28 +1003,6 @@ class _MyListRowState extends State<_MyListRow>
                             color: p.blue,
                           ),
                         ),
-                        if (widget.onMoveUp != null)
-                          CupertinoButton(
-                            padding: const EdgeInsets.all(2),
-                            minimumSize: const Size.square(26),
-                            onPressed: widget.onMoveUp,
-                            child: Icon(
-                              CupertinoIcons.chevron_up,
-                              size: 16,
-                              color: p.labelSecondary,
-                            ),
-                          ),
-                        if (widget.onMoveDown != null)
-                          CupertinoButton(
-                            padding: const EdgeInsets.all(2),
-                            minimumSize: const Size.square(26),
-                            onPressed: widget.onMoveDown,
-                            child: Icon(
-                              CupertinoIcons.chevron_down,
-                              size: 16,
-                              color: p.labelSecondary,
-                            ),
-                          ),
                         if (widget.onDelete != null)
                           CupertinoButton(
                             padding: const EdgeInsets.all(4),

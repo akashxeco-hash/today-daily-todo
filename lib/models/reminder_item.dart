@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'reminder_enums.dart';
 import 'subtask_item.dart';
 
-/// Immutable reminder item matching the full Apple Reminders data model.
+/// Immutable reminder item matching the full iOS 26 Apple Reminders model.
 @immutable
 class ReminderItem {
   const ReminderItem({
@@ -17,8 +17,10 @@ class ReminderItem {
     this.repeatRule = RepeatRule.never,
     this.priority = ReminderPriority.none,
     this.isFlagged = false,
+    this.isUrgent = false,
     this.isCompleted = false,
     this.completedAt,
+    this.sectionId,
     required this.sortOrder,
     required this.createdAt,
     required this.notificationId,
@@ -36,8 +38,10 @@ class ReminderItem {
   final RepeatRule repeatRule;
   final ReminderPriority priority;
   final bool isFlagged;
+  final bool isUrgent;
   final bool isCompleted;
   final DateTime? completedAt;
+  final String? sectionId;
   final int sortOrder;
   final DateTime createdAt;
   final int notificationId;
@@ -63,12 +67,12 @@ class ReminderItem {
     return due.year == now.year && due.month == now.month && due.day == now.day;
   }
 
-  bool get isDueTomorrow {
-    if (dueDate == null) return false;
-    final now = DateTime.now();
-    final tom = DateTime(now.year, now.month, now.day + 1);
-    final due = dueDate!;
-    return due.year == tom.year && due.month == tom.month && due.day == tom.day;
+  DayTimeSlot get timeSlot {
+    if (!hasTime || dueDate == null) return DayTimeSlot.morning;
+    final h = dueDate!.hour;
+    if (h < 12) return DayTimeSlot.morning;
+    if (h < 17) return DayTimeSlot.afternoon;
+    return DayTimeSlot.tonight;
   }
 
   int get completedSubtaskCount => subtasks.where((s) => s.isCompleted).length;
@@ -85,9 +89,12 @@ class ReminderItem {
     RepeatRule? repeatRule,
     ReminderPriority? priority,
     bool? isFlagged,
+    bool? isUrgent,
     bool? isCompleted,
     DateTime? completedAt,
     bool clearCompletedAt = false,
+    String? sectionId,
+    bool clearSectionId = false,
     int? sortOrder,
     DateTime? createdAt,
     int? notificationId,
@@ -105,8 +112,10 @@ class ReminderItem {
       repeatRule: repeatRule ?? this.repeatRule,
       priority: priority ?? this.priority,
       isFlagged: isFlagged ?? this.isFlagged,
+      isUrgent: isUrgent ?? this.isUrgent,
       isCompleted: isCompleted ?? this.isCompleted,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
+      sectionId: clearSectionId ? null : (sectionId ?? this.sectionId),
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       notificationId: notificationId ?? this.notificationId,
@@ -126,8 +135,10 @@ class ReminderItem {
         'repeat_rule': repeatRule.name,
         'priority': priority.value,
         'is_flagged': isFlagged ? 1 : 0,
+        'is_urgent': isUrgent ? 1 : 0,
         'is_completed': isCompleted ? 1 : 0,
         'completed_at_ms': completedAt?.millisecondsSinceEpoch,
+        'section_id': sectionId,
         'sort_order': sortOrder,
         'created_at_ms': createdAt.millisecondsSinceEpoch,
         'notification_id': notificationId,
@@ -151,10 +162,12 @@ class ReminderItem {
       repeatRule: RepeatRule.fromName(map['repeat_rule'] as String?),
       priority: ReminderPriority.fromValue(map['priority'] as int),
       isFlagged: (map['is_flagged'] as int) == 1,
+      isUrgent: (map['is_urgent'] as int? ?? 0) == 1,
       isCompleted: (map['is_completed'] as int) == 1,
       completedAt: completedMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(completedMs),
+      sectionId: map['section_id'] as String?,
       sortOrder: map['sort_order'] as int,
       createdAt:
           DateTime.fromMillisecondsSinceEpoch(map['created_at_ms'] as int),

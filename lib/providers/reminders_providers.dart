@@ -70,6 +70,7 @@ class RemindersState {
   const RemindersState({
     this.isLoaded = false,
     this.lists = const [],
+    this.sections = const [],
     this.reminders = const [],
     this.smartConfigs = const [],
     this.searchQuery = '',
@@ -84,6 +85,7 @@ class RemindersState {
 
   final bool isLoaded;
   final List<ReminderList> lists;
+  final List<ReminderSection> sections;
   final List<ReminderItem> reminders;
   final List<SmartListConfig> smartConfigs;
   final String searchQuery;
@@ -98,6 +100,7 @@ class RemindersState {
   RemindersState copyWith({
     bool? isLoaded,
     List<ReminderList>? lists,
+    List<ReminderSection>? sections,
     List<ReminderItem>? reminders,
     List<SmartListConfig>? smartConfigs,
     String? searchQuery,
@@ -114,6 +117,7 @@ class RemindersState {
     return RemindersState(
       isLoaded: isLoaded ?? this.isLoaded,
       lists: lists ?? this.lists,
+      sections: sections ?? this.sections,
       reminders: reminders ?? this.reminders,
       smartConfigs: smartConfigs ?? this.smartConfigs,
       searchQuery: searchQuery ?? this.searchQuery,
@@ -135,6 +139,19 @@ class RemindersState {
     return null;
   }
 
+  ReminderList? get groceriesList {
+    for (final l in lists) {
+      if (l.isGroceries) return l;
+    }
+    return null;
+  }
+
+  List<ReminderSection> sectionsForList(String listId) {
+    final s = sections.where((sec) => sec.listId == listId).toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return s;
+  }
+
   ReminderList get defaultList => lists.firstWhere(
         (l) => l.isDefault,
         orElse: () => lists.isNotEmpty
@@ -149,7 +166,6 @@ class RemindersState {
               ),
       );
 
-  /// All unique non-empty tags across non-draft reminders, sorted alphabetically.
   List<String> get allTags {
     final set = <String>{};
     for (final r in reminders) {
@@ -170,6 +186,9 @@ class RemindersState {
         SmartListType.scheduled => !r.isCompleted && r.dueDate != null,
         SmartListType.all => !r.isCompleted,
         SmartListType.flagged => !r.isCompleted && r.isFlagged,
+        SmartListType.urgent => !r.isCompleted && r.isUrgent,
+        SmartListType.groceries =>
+          !r.isCompleted && (listById(r.listId)?.isGroceries ?? false),
         SmartListType.completed => r.isCompleted,
       };
     }).length;
@@ -192,7 +211,8 @@ class RemindersState {
       return listById(target.customListId!)?.showCompleted ?? false;
     }
     if (target.smartType == SmartListType.completed) return true;
-    final key = target.isSmart ? 'smart_${target.smartType!.name}' : 'tag_${target.tagName}';
+    final key =
+        target.isSmart ? 'smart_${target.smartType!.name}' : 'tag_${target.tagName}';
     return smartShowCompleted[key] ?? false;
   }
 
@@ -200,25 +220,27 @@ class RemindersState {
     if (target.isCustom) {
       return listById(target.customListId!)?.sortOption ?? SortOption.manual;
     }
-    final key = target.isSmart ? 'smart_${target.smartType!.name}' : 'tag_${target.tagName}';
+    final key =
+        target.isSmart ? 'smart_${target.smartType!.name}' : 'tag_${target.tagName}';
     return smartSortOptions[key] ?? SortOption.manual;
   }
 
-  /// Returns filtered and sorted reminders for any Smart List, Custom List, or Tag.
   List<ReminderItem> remindersForTarget(ListViewTarget target) {
     final showDone = showCompletedFor(target);
     final sortOpt = sortOptionFor(target);
 
     final filtered = reminders.where((r) {
-      // Always keep an active draft visible in its target view.
       final isPending = pendingCompleteIds.contains(r.id);
 
       final matchesScope = switch (target) {
         ListViewTarget(smartType: SmartListType.today) =>
-          r.isDueToday || r.isOverdue || draftIds.contains(r.id) && r.isDueToday,
+          r.isDueToday || r.isOverdue || (draftIds.contains(r.id) && r.isDueToday),
         ListViewTarget(smartType: SmartListType.scheduled) => r.dueDate != null,
         ListViewTarget(smartType: SmartListType.all) => true,
         ListViewTarget(smartType: SmartListType.flagged) => r.isFlagged,
+        ListViewTarget(smartType: SmartListType.urgent) => r.isUrgent,
+        ListViewTarget(smartType: SmartListType.groceries) =>
+          listById(r.listId)?.isGroceries ?? false,
         ListViewTarget(smartType: SmartListType.completed) => r.isCompleted,
         ListViewTarget(customListId: final id?) => r.listId == id,
         ListViewTarget(tagName: final tag?) => r.tags.contains(tag.toLowerCase()),
@@ -234,7 +256,6 @@ class RemindersState {
     return _applySort(filtered, sortOpt);
   }
 
-  /// Real-time search across title, notes, URL, and `#tags`.
   List<ReminderItem> get searchResults {
     final q = searchQuery.trim().toLowerCase().replaceAll('#', '');
     if (q.isEmpty) return const [];
@@ -257,7 +278,6 @@ class RemindersState {
   List<ReminderItem> _applySort(List<ReminderItem> items, SortOption option) {
     final sorted = List<ReminderItem>.from(items);
     sorted.sort((a, b) {
-      // Keep active drafts right at the bottom/insertion position.
       if (draftIds.contains(a.id) && !draftIds.contains(b.id)) return 1;
       if (!draftIds.contains(a.id) && draftIds.contains(b.id)) return -1;
 
@@ -284,15 +304,12 @@ class RemindersState {
   }
 }
 
-/// Injectable repository provider (overridable in unit/widget tests).
 final remindersRepositoryProvider = Provider<RemindersRepository>((ref) {
   return RemindersDatabase.instance;
 });
 
-/// Injectable notification service provider (can be disabled in tests).
 final notificationsEnabledProvider = Provider<bool>((ref) => true);
 
-/// Main reactive Riverpod state provider powering the entire Reminders app.
 final remindersProvider =
     NotifierProvider<RemindersNotifier, RemindersState>(RemindersNotifier.new);
 
@@ -328,6 +345,7 @@ class RemindersNotifier extends Notifier<RemindersState> {
     state = state.copyWith(
       isLoaded: true,
       lists: snapshot.lists,
+      sections: snapshot.sections,
       reminders: snapshot.reminders,
       smartConfigs: snapshot.smartConfigs,
     );
@@ -346,30 +364,49 @@ class RemindersNotifier extends Notifier<RemindersState> {
     }
   }
 
-  /// Reloads from SQLite on app resume (captures background notification taps).
   Future<void> reloadFromDatabase() async {
     final snapshot = await _repo.loadAll();
     state = state.copyWith(
       lists: snapshot.lists,
+      sections: snapshot.sections,
       reminders: snapshot.reminders,
       smartConfigs: snapshot.smartConfigs,
     );
   }
 
-  // --- Search ---
-
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
   }
 
-  // --- Smart Lists Edit Mode ---
+  // --- Sections ---
+
+  Future<void> toggleSectionCollapsed(String sectionId) async {
+    final updated = state.sections.map((s) {
+      return s.id == sectionId ? s.copyWith(isCollapsed: !s.isCollapsed) : s;
+    }).toList();
+    state = state.copyWith(sections: updated);
+    final changed = updated.firstWhere((s) => s.id == sectionId);
+    await _repo.upsertSection(changed);
+  }
+
+  Future<ReminderSection> addSection(String listId, String name) async {
+    final existing = state.sectionsForList(listId);
+    final section = ReminderSection(
+      id: _uuid.v4(),
+      listId: listId,
+      name: name.trim().isEmpty ? 'Untitled Section' : name.trim(),
+      sortOrder: existing.length,
+    );
+    state = state.copyWith(sections: [...state.sections, section]);
+    await _repo.upsertSection(section);
+    return section;
+  }
+
+  // --- Smart Lists ---
 
   Future<void> toggleSmartListVisibility(SmartListType type) async {
     final updated = state.smartConfigs.map((cfg) {
-      if (cfg.type == type) {
-        return cfg.copyWith(isVisible: !cfg.isVisible);
-      }
-      return cfg;
+      return cfg.type == type ? cfg.copyWith(isVisible: !cfg.isVisible) : cfg;
     }).toList();
     state = state.copyWith(smartConfigs: updated);
     await _repo.saveSmartListConfigs(updated);
@@ -419,6 +456,15 @@ class RemindersNotifier extends Notifier<RemindersState> {
     await _repo.upsertList(list);
   }
 
+  Future<void> toggleListViewMode(String listId) async {
+    final list = state.listById(listId);
+    if (list == null) return;
+    final nextMode = list.viewMode == ListViewMode.list
+        ? ListViewMode.columns
+        : ListViewMode.list;
+    await updateList(list.copyWith(viewMode: nextMode));
+  }
+
   Future<void> deleteList(String listId) async {
     final target = state.listById(listId);
     if (target == null || target.isDefault) return;
@@ -432,6 +478,7 @@ class RemindersNotifier extends Notifier<RemindersState> {
 
     state = state.copyWith(
       lists: state.lists.where((l) => l.id != listId).toList(),
+      sections: state.sections.where((s) => s.listId != listId).toList(),
       reminders: state.reminders.where((r) => r.listId != listId).toList(),
     );
     await _repo.deleteList(listId);
@@ -459,8 +506,7 @@ class RemindersNotifier extends Notifier<RemindersState> {
     if (target.isCustom) {
       final list = state.listById(target.customListId!);
       if (list == null) return;
-      final updated = list.copyWith(showCompleted: !list.showCompleted);
-      await updateList(updated);
+      await updateList(list.copyWith(showCompleted: !list.showCompleted));
     } else {
       final key = target.isSmart
           ? 'smart_${target.smartType!.name}'
@@ -492,8 +538,10 @@ class RemindersNotifier extends Notifier<RemindersState> {
     required ListViewTarget target,
     String? afterReminderId,
     DateTime? forcedDueDate,
+    bool forcedHasTime = false,
+    String? forcedSectionId,
+    bool forcedUrgent = false,
   }) {
-    // Reuse existing blank draft if already open.
     final existingDraft = state.reminders.where(
       (r) => state.draftIds.contains(r.id) && r.title.trim().isEmpty,
     );
@@ -506,7 +554,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
         );
         return reuse;
       }
-      // Clean stray blank draft before spawning below anchor.
       final nextDrafts = Set<String>.from(state.draftIds)..remove(reuse.id);
       state = state.copyWith(
         reminders: state.reminders.where((r) => r.id != reuse.id).toList(),
@@ -515,11 +562,15 @@ class RemindersNotifier extends Notifier<RemindersState> {
     }
 
     final now = DateTime.now();
-    final targetListId =
-        target.customListId ?? state.defaultList.id;
+    final targetListId = target.customListId ??
+        (target.smartType == SmartListType.groceries
+            ? (state.groceriesList?.id ?? state.defaultList.id)
+            : state.defaultList.id);
 
     DateTime? dueDate = forcedDueDate;
+    bool hasTime = forcedHasTime;
     bool isFlagged = false;
+    bool isUrgent = forcedUrgent;
     List<String> tags = const [];
 
     if (target.smartType == SmartListType.today && dueDate == null) {
@@ -528,27 +579,25 @@ class RemindersNotifier extends Notifier<RemindersState> {
       dueDate = DateFormatters.dateOnly(now);
     } else if (target.smartType == SmartListType.flagged) {
       isFlagged = true;
+    } else if (target.smartType == SmartListType.urgent) {
+      isUrgent = true;
     } else if (target.tagName != null) {
       tags = [target.tagName!.toLowerCase()];
     }
 
     final id = _uuid.v4();
-    final notifId = _generateNotificationId();
-    int sortOrder = state.reminders.length;
-    if (afterReminderId != null) {
-      final idx = state.reminders.indexWhere((r) => r.id == afterReminderId);
-      if (idx != -1) sortOrder = state.reminders[idx].sortOrder + 1;
-    }
-
     final item = ReminderItem(
       id: id,
       listId: targetListId,
+      sectionId: forcedSectionId,
       title: '',
       dueDate: dueDate,
+      hasTime: hasTime,
       isFlagged: isFlagged,
-      sortOrder: sortOrder,
+      isUrgent: isUrgent,
+      sortOrder: state.reminders.length,
       createdAt: now,
-      notificationId: notifId,
+      notificationId: _generateNotificationId(),
       tags: tags,
     );
 
@@ -611,6 +660,8 @@ class RemindersNotifier extends Notifier<RemindersState> {
     required ListViewTarget target,
     bool createNextAfter = false,
     DateTime? forcedDueDate,
+    bool forcedHasTime = false,
+    String? forcedSectionId,
   }) async {
     _titleDebounce.remove(id)?.cancel();
     final idx = state.reminders.indexWhere((r) => r.id == id);
@@ -668,6 +719,8 @@ class RemindersNotifier extends Notifier<RemindersState> {
         target: target,
         afterReminderId: id,
         forcedDueDate: forcedDueDate,
+        forcedHasTime: forcedHasTime,
+        forcedSectionId: forcedSectionId,
       );
     }
   }
@@ -680,7 +733,7 @@ class RemindersNotifier extends Notifier<RemindersState> {
     await _repo.upsertReminder(item.copyWith(title: item.title.trim()));
   }
 
-  // --- Full Reminder Creation / Details Save ---
+  // --- Full Reminder CRUD ---
 
   Future<ReminderItem> createReminder(ReminderItem draft) async {
     final item = draft.copyWith(
@@ -733,7 +786,15 @@ class RemindersNotifier extends Notifier<RemindersState> {
     }
   }
 
-  // --- Completion (with 1.5s undo grace window + recurrence!) ---
+  Future<void> snoozeReminder(String id, {Duration by = const Duration(minutes: 9)}) async {
+    final idx = state.reminders.indexWhere((r) => r.id == id);
+    if (idx == -1) return;
+    final item = state.reminders[idx];
+    final nextTime = DateTime.now().add(by);
+    await saveReminder(item.copyWith(dueDate: nextTime, hasTime: true));
+  }
+
+  // --- Completion (1.5s undo grace window + recurrence!) ---
 
   Future<void> toggleComplete(
     String id, {
@@ -760,12 +821,10 @@ class RemindersNotifier extends Notifier<RemindersState> {
     final nextList = List<ReminderItem>.from(state.reminders);
     nextList[idx] = updated;
 
-    // Cancel any existing grace timer on this item.
     _completeGraceTimers.remove(id)?.cancel();
     final nextPending = Set<String>.from(state.pendingCompleteIds);
 
     if (nextCompleted) {
-      // 1.5s undo grace window matching Apple Reminders behavior.
       nextPending.add(id);
       _showUndo(UndoKind.complete, item, 'Completed "${_clip(item.title)}"');
       _completeGraceTimers[id] = Timer(const Duration(milliseconds: 1500), () {
@@ -777,7 +836,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
       nextPending.remove(id);
     }
 
-    // If completing a repeating reminder, spawn its next occurrence automatically.
     ReminderItem? nextOccurrence;
     if (nextCompleted &&
         item.repeatRule != RepeatRule.never &&
@@ -839,8 +897,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
     await _repo.upsertReminder(updated);
   }
 
-  // --- Subtasks inline toggle ---
-
   Future<void> toggleSubtask(String reminderId, String subtaskId) async {
     final idx = state.reminders.indexWhere((r) => r.id == reminderId);
     if (idx == -1) return;
@@ -867,8 +923,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
     await saveReminder(item.copyWith(subtasks: [...item.subtasks, sub]));
   }
 
-  // --- Reorder Reminders ---
-
   Future<void> reorderRemindersInView(
     List<ReminderItem> visibleItems,
     int oldIndex,
@@ -886,7 +940,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
     final moved = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, moved);
 
-    // Assign fresh consecutive sort orders across the moved slice.
     final updatedOrderMap = <String, int>{};
     final baseOrder = visibleItems
         .map((e) => e.sortOrder)
@@ -905,8 +958,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
         nextAll.where((r) => updatedOrderMap.containsKey(r.id)).toList();
     await _repo.updateReminderOrders(toPersist);
   }
-
-  // --- Delete & Undo ---
 
   Future<void> deleteReminder(String id, {bool allowUndo = true}) async {
     final idx = state.reminders.indexWhere((r) => r.id == id);
@@ -939,8 +990,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
       await _repo.deleteReminder(id);
     }
   }
-
-  // --- Batch Multi-Select Operations ---
 
   Future<void> batchComplete(Set<String> ids) async {
     for (final id in ids) {
@@ -982,8 +1031,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
     await _repo.deleteReminders(list);
   }
 
-  // --- Undo Banner ---
-
   void _showUndo(UndoKind kind, ReminderItem snapshot, String message) {
     _undoTimer?.cancel();
     _undoCounter++;
@@ -1017,8 +1064,6 @@ class RemindersNotifier extends Notifier<RemindersState> {
     _undoTimer?.cancel();
     state = state.copyWith(clearUndo: true);
   }
-
-  // --- Helpers ---
 
   List<ReminderItem> _normalizeOrders(List<ReminderItem> items) => [
         for (var i = 0; i < items.length; i++)
